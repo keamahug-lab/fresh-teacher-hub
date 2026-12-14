@@ -2,38 +2,75 @@ import type { CSSProperties } from "react";
 import { useState } from "react";
 import { useEffect } from "react";
 import { useRef } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { createFileRoute } from "@tanstack/react-router";
+import { libraryMenu, type LibraryMenuNode } from "../data/library-menu";
+import { useLibraryTheme } from "../hooks/use-library-theme";
 import capturedCSS from "../styles/pages/disclaimer.css?raw";
 
 export const Route = createFileRoute("/disclaimer")({
-  head: () => ({ meta: [{ title: "Disclaimer | Fresh Teacher's Library" }] }),
+  head: () => ({ meta: [{ title: "Disclaimer | Fresh Teacher's Library" }, { name: "description", content: "Browse free disclaimer for Ugandan schools on Fresh Teacher's e-Library." }, { property: "og:title", content: "Disclaimer | Fresh Teacher's Library" }, { property: "og:description", content: "Browse free disclaimer for Ugandan schools on Fresh Teacher's e-Library." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   staticData: { importedDocument: { html: { "lang": "en", "style": { colorScheme: "light" } as import("react").CSSProperties }, body: {  } } },
   component: Index,
 });
 
 function Index() {
   const [openMenu0, setOpenMenu0] = useState(null as string | null);
-  const menuRoot0 = useRef<Element | null>(null);
-  const menuRoot1 = useRef<Element | null>(null);
-  const menuRoot2 = useRef<Element | null>(null);
-  const menuRoot3 = useRef<Element | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopMenuClosed, setDesktopMenuClosed] = useState(true);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatMessage, setChatMessage] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [installBannerVisible, setInstallBannerVisible] = useState(false);
+  const { theme, toggleTheme } = useLibraryTheme();
+  const menuButton = useRef<HTMLButtonElement | null>(null);
+  const searchButton = useRef<HTMLButtonElement | null>(null);
+  const installButton = useRef<HTMLButtonElement | null>(null);
+  const searchInput = useRef<HTMLInputElement | null>(null);
+  const closePopup = () => {
+    (openMenu0 === "observed-1" ? searchButton : installButton).current?.focus();
+    setOpenMenu0(null);
+  };
+  const toggleMenu = () => {
+    setOpenMenu0(null);
+    if (window.matchMedia("(max-width: 767px)").matches) setMobileMenuOpen(open => !open);
+    else setDesktopMenuClosed(closed => !closed);
+  };
+  const closeMobileMenu = () => { setMobileMenuOpen(false); menuButton.current?.focus(); };
+  const openFullSearch = () => {
+    window.location.assign(`/search?query=${encodeURIComponent(searchQuery.trim())}&page=1&sort=source&type=all&layout=grid`);
+  };
+  const dismissInstallBanner = () => {
+    setInstallBannerVisible(false);
+    try { localStorage.setItem("ft-install-banner-dismissed", "1"); } catch { /* storage unavailable */ }
+  };
+  const chatHref = chatMessage.trim() ? `https://web.whatsapp.com/send?phone=+256750687790&text=${encodeURIComponent(chatMessage)}` : "#";
   useEffect(() => {
-    if (!openMenu0) return;
-    const closeOutside = (event: MouseEvent) => {
-      if (event.target instanceof Node && ![menuRoot0.current, menuRoot1.current, menuRoot2.current, menuRoot3.current].some(root => root?.contains(event.target as Node))) setOpenMenu0(null);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); setOpenMenu0("observed-1"); return; }
+      if (event.key !== "Escape") return;
+      if (openMenu0) { (openMenu0 === "observed-1" ? searchButton : installButton).current?.focus(); setOpenMenu0(null); }
+      else if (mobileMenuOpen) { setMobileMenuOpen(false); menuButton.current?.focus(); }
+      else if (chatOpen) setChatOpen(false);
     };
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpenMenu0(null); };
-    document.addEventListener("click", closeOutside);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => { document.removeEventListener("click", closeOutside); document.removeEventListener("keydown", closeOnEscape); };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [openMenu0, mobileMenuOpen, chatOpen]);
+  useEffect(() => {
+    if (openMenu0 === "observed-1") searchInput.current?.focus();
   }, [openMenu0]);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("ft-install-banner-dismissed") !== "1") setInstallBannerVisible(true);
+    } catch { setInstallBannerVisible(true); }
+  }, []);
   return (
     <>
       <style>{capturedCSS}</style>
     <style>{"@layer imported-inline{@media(max-width:767px){[data-import-mobile-style=\"0\"]{transform:none!important;}}}"}</style>
-      <div className="library-shell library-desktop-closed">
-        <header className="library-appbar wooden-top-bar grid-cols-[2.75em_minmax(0px,1fr)_auto]" ref={node => { menuRoot0.current = node; }}>
-          <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-icon-control"} aria-expanded={openMenu0 === "observed-0"} onClick={event => { event.preventDefault(); event.stopPropagation(); setOpenMenu0(open => open === "observed-0" ? null : "observed-0"); }} aria-label="Toggle class menu" aria-controls="library-navigation" title="Class menu">
+      <div className={"library-shell " + (mobileMenuOpen ? "library-mobile-open" : "") + " " + (desktopMenuClosed ? "library-desktop-closed" : "")}>
+        <header className="library-appbar wooden-top-bar grid-cols-[2.75em_minmax(0px,1fr)_auto]">
+          <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-icon-control"} ref={menuButton} aria-expanded={mobileMenuOpen || !desktopMenuClosed} onClick={toggleMenu} aria-label="Toggle class menu" aria-controls="library-navigation" title="Class menu">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M4 5h16" />
               <path d="M4 12h16" />
@@ -45,22 +82,23 @@ function Index() {
             <span className="library-brand-caption [-webkit-text-stroke:0.35px_currentcolor]">For Fresh Teachers &amp; Fresh Kids</span>
           </a>
           <div className="library-appbar-actions justify-self-end">
-            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-icon-control library-search-control isolate"} aria-expanded={openMenu0 === "observed-1"} onClick={event => { event.preventDefault(); event.stopPropagation(); setOpenMenu0(open => open === "observed-1" ? null : "observed-1"); }} aria-label="Search the library" aria-haspopup="dialog" title="Search the library (Ctrl K)" aria-controls="radix-_R_91aq_">
+            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-icon-control library-search-control isolate"} ref={searchButton} aria-expanded={openMenu0 === "observed-1"} onClick={event => { event.preventDefault(); event.stopPropagation(); setOpenMenu0(open => open === "observed-1" ? null : "observed-1"); }} aria-label="Search the library" aria-haspopup="dialog" title="Search the library (Ctrl K)" aria-controls="radix-_R_91aq_">
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="m21 21-4.34-4.34" />
                 <circle cx="11" cy="11" r="8" />
               </svg>
               <kbd className="library-search-shortcut" aria-hidden="true">Ctrl K</kbd>
             </button>
-            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-install-control library-theme-control"} aria-label="Switch to dark theme" title="Switch to dark theme">
-              <span aria-hidden="true">🌞</span>
+            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-install-control library-theme-control"} onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}>
+              <span aria-hidden="true">{theme === "dark" ? "🌚" : "🌞"}</span>
             </button>
           </div>
         </header>
-        <aside className="library-sidenav" hidden={openMenu0 === "observed-0" ? undefined : (true)} ref={node => { menuRoot1.current = node; }} style={openMenu0 === "observed-0" ? { transform: "none" } : ({ transform: "none", display: "none" })} id="library-navigation" aria-label="Class navigation" data-site-import-observed-popup="">
+        {mobileMenuOpen ? <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-menu-backdrop"} type="button" aria-label="Close class menu" onClick={closeMobileMenu} /> : null}
+        <aside className="library-sidenav" id="library-navigation" aria-label="Class navigation" data-site-import-observed-popup="">
           <div className="library-sidenav-heading">
             <span>Library</span>
-            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-mobile-close library-icon-control"} onClick={event => { event.preventDefault(); event.stopPropagation(); setOpenMenu0(null); }} aria-label="Close class menu">
+            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-mobile-close library-icon-control"} onClick={closeMobileMenu} aria-label="Close class menu">
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M18 6 6 18" />
                 <path d="m6 6 12 12" />
@@ -75,7 +113,7 @@ function Index() {
         </main>
       </div>
       <div className="whatsapp-chat">
-        <div className="hide" id="africavotes-chat" role="dialog" aria-label="Chat with Fresh Teacher">
+        <div className={chatOpen ? "show" : "hide"} id="africavotes-chat" role="dialog" aria-label="Chat with Fresh Teacher">
           <div className="header-chat">
             <div>
               <div className="info-avatar">
@@ -123,8 +161,8 @@ function Index() {
               </div>
             </div>
             <div className="blanter-msg">
-              <textarea id="chat-input" maxLength={120} placeholder="Message" aria-label="Message" />
-              <a aria-label="Send message on WhatsApp" href="#" id="send-it" rel="noopener noreferrer" role="button" target="_blank">
+              <textarea id="chat-input" maxLength={120} placeholder="Message" aria-label="Message" value={chatMessage} onChange={event => setChatMessage(event.target.value)} />
+              <a aria-label="Send message on WhatsApp" href={chatHref} onClick={event => { if (!chatMessage.trim()) event.preventDefault(); else if (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)) event.currentTarget.href = chatHref.replace("https://web.whatsapp.com/send", "whatsapp://send"); }} id="send-it" rel="noopener noreferrer" role="button" target="_blank">
                 <svg viewBox="0 0 448 448">
                   <path d="M.213 32L0 181.333 320 224 0 266.667.213 416 448 224z" />
                 </svg>
@@ -132,9 +170,9 @@ function Index() {
             </div>
           </div>
           <div id="get-number" />
-          <a className="close-chat" aria-label="Close chat" href="#" role="button">×</a>
+          <a className="close-chat" aria-label="Close chat" href="#" role="button" onClick={event => { event.preventDefault(); setChatOpen(false); }}>×</a>
         </div>
-        <a className="africaVotesChat" aria-expanded="false" aria-label="Show Chat" href="#" role="button" title="WhatsApp">
+        <a className="africaVotesChat" aria-expanded={chatOpen} aria-label="Show Chat" href="#" role="button" onClick={event => { event.preventDefault(); setChatOpen(open => !open); }} title="WhatsApp">
           <svg width="26" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="#eceff1" d="M20.5 3.4A12.1 12.1 0 0012 0 12 12 0 001.7 17.8L0 24l6.3-1.7c2.8 1.5 5 1.4 5.8 1.5a12 12 0 008.4-20.3z" />
             <path fill="#4caf50" d="M12 21.8c-3.1 0-5.2-1.6-5.4-1.6l-3.7 1 1-3.7-.3-.4A9.9 9.9 0 012.1 12a10 10 0 0117-7 9.9 9.9 0 01-7 16.9z" />
@@ -142,7 +180,7 @@ function Index() {
           </svg>
         </a>
       </div>
-      <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-floating-install"} aria-expanded={openMenu0 === "observed-2"} onClick={event => { event.preventDefault(); event.stopPropagation(); setOpenMenu0(open => open === "observed-2" ? null : "observed-2"); }} type="button" title="Install the Fresh App" aria-haspopup="dialog" aria-controls="radix-_R_15aq_">
+      <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-floating-install"} ref={installButton} aria-expanded={openMenu0 === "observed-2"} onClick={event => { event.preventDefault(); event.stopPropagation(); setOpenMenu0(open => open === "observed-2" ? null : "observed-2"); }} type="button" title="Install the Fresh App" aria-haspopup="dialog" aria-controls="radix-_R_15aq_">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path className="install-arrow" d="M12 3v12m-5-5 5 5 5-5" />
           <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -182,15 +220,15 @@ function Index() {
           <span className="app-bottom-nav-label">Fresh TV<span className="app-bottom-nav-live" aria-hidden="true" /><span className={"\x73r-only"}> — Live</span></span>
         </a>
       </nav>
-      <aside className="install-ui install-banner" style={{ transform: "translate(-50%)", opacity: "1" }} data-app="library" aria-label="Install the Fresh App">
+      <aside className="install-ui install-banner" hidden={!installBannerVisible} style={installBannerVisible ? { transform: "translate(-50%)", opacity: "1" } : { display: "none" }} data-app="library" aria-label="Install the Fresh App">
         <img width="48" height="48" alt="" src="/site-assets/edebcc239ad484fa.png" />
         <div className="install-banner-copy [min-width:0px]">
           <strong>Fresh App</strong>
           <span>Lesson notes &amp; past papers</span>
-          <button type="button">Why install?</button>
+          <button type="button" onClick={() => setOpenMenu0("observed-2")}>Why install?</button>
         </div>
-        <button className="install-ui-primary" type="button"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg>Install</button>
-        <button className="install-ui-ghost" type="button" aria-label="Remind me later">
+        <button className="install-ui-primary" type="button" onClick={() => setOpenMenu0("observed-2")}><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg>Install</button>
+        <button className="install-ui-ghost" type="button" aria-label="Remind me later" onClick={dismissInstallBanner}>
           <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M18 6 6 18" />
             <path d="m6 6 12 12" />
@@ -200,28 +238,29 @@ function Index() {
       <section aria-label="Notifications alt+T" tabIndex={-1} aria-live="polite" aria-relevant="additions text" aria-atomic="false" />
       <audio preload="none" />
       <div />
-      <div className="qs-dialog" data-state={openMenu0 === "observed-1" ? "open" : ("open")} hidden={openMenu0 === "observed-1" ? undefined : (true)} ref={node => { menuRoot2.current = node; }} style={openMenu0 === "observed-1" ? { pointerEvents: "auto" } : ({ pointerEvents: "auto", display: "none" })} role="dialog" id="radix-_R_91aq_" tabIndex={-1} aria-labelledby="radix-_R_91aqH1_" data-site-import-observed-popup="">
+      {openMenu0 === "observed-1" ? <div className="fixed inset-0 z-50 bg-black/80 qs-overlay" data-state="open" aria-hidden="true" onClick={closePopup} /> : null}
+      <div className="qs-dialog" data-state="open" hidden={openMenu0 !== "observed-1"} style={openMenu0 === "observed-1" ? { pointerEvents: "auto" } : { display: "none" }} aria-modal="true" role="dialog" id="radix-_R_91aq_" tabIndex={-1} aria-labelledby="radix-_R_91aqH1_" data-site-import-observed-popup="">
         <div className="qs-heading">
           <h2 className="text-lg font-semibold leading-none tracking-tight qs-title" id="radix-_R_91aqH1_">Search the library</h2>
-          <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-icon"} onClick={event => { event.preventDefault(); event.stopPropagation(); setOpenMenu0(null); }} aria-label="Close search" title="Close search">
+          <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-icon"} onClick={closePopup} aria-label="Close search" title="Close search">
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M18 6 6 18" />
               <path d="m6 6 12 12" />
             </svg>
           </button>
         </div>
-        <form className="qs-form" role="search">
+        <form className="qs-form" role="search" onSubmit={event => { event.preventDefault(); openFullSearch(); }}>
           <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="m21 21-4.34-4.34" />
             <circle cx="11" cy="11" r="8" />
           </svg>
-          <input autoComplete="off" spellCheck="false" placeholder="Subject, class or document…" aria-label="Quick search" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="quick-search-options" type="search" defaultValue="" {...({ enterkeyhint: "search" } as any)} />
+          <input autoComplete="off" spellCheck="false" placeholder="Subject, class or document…" aria-label="Quick search" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="quick-search-options" type="search" ref={searchInput} value={searchQuery} onChange={event => setSearchQuery(event.target.value)} {...({ enterkeyhint: "search" } as any)} />
         </form>
         <div className="qs-results">
           <div className="qs-label">Popular searches</div>
           <div className="qs-status" role="status" />
           <div id="quick-search-options" role="listbox" aria-label="Suggested searches" aria-busy="false">
-            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-option"} role="option" id="quick-search-option-0" aria-selected="false">
+            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-option"} role="option" id="quick-search-option-0" aria-selected="false" type="button" onClick={() => { setSearchQuery("Mathematics"); searchInput.current?.focus(); }}>
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M16 7h6v6" />
                 <path d="m22 7-8.5 8.5-5-5L2 17" />
@@ -232,7 +271,7 @@ function Index() {
                 <path d="m12 5 7 7-7 7" />
               </svg>
             </button>
-            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-option"} role="option" id="quick-search-option-1" aria-selected="false">
+            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-option"} role="option" id="quick-search-option-1" aria-selected="false" type="button" onClick={() => { setSearchQuery("English"); searchInput.current?.focus(); }}>
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M16 7h6v6" />
                 <path d="m22 7-8.5 8.5-5-5L2 17" />
@@ -243,7 +282,7 @@ function Index() {
                 <path d="m12 5 7 7-7 7" />
               </svg>
             </button>
-            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-option"} role="option" id="quick-search-option-2" aria-selected="false">
+            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-option"} role="option" id="quick-search-option-2" aria-selected="false" type="button" onClick={() => { setSearchQuery("Science"); searchInput.current?.focus(); }}>
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M16 7h6v6" />
                 <path d="m22 7-8.5 8.5-5-5L2 17" />
@@ -254,7 +293,7 @@ function Index() {
                 <path d="m12 5 7 7-7 7" />
               </svg>
             </button>
-            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-option"} role="option" id="quick-search-option-3" aria-selected="false">
+            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-option"} role="option" id="quick-search-option-3" aria-selected="false" type="button" onClick={() => { setSearchQuery("Social Studies"); searchInput.current?.focus(); }}>
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M16 7h6v6" />
                 <path d="m22 7-8.5 8.5-5-5L2 17" />
@@ -265,7 +304,7 @@ function Index() {
                 <path d="m12 5 7 7-7 7" />
               </svg>
             </button>
-            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-option"} role="option" id="quick-search-option-4" aria-selected="false">
+            <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-option"} role="option" id="quick-search-option-4" aria-selected="false" type="button" onClick={() => { setSearchQuery("Past papers"); searchInput.current?.focus(); }}>
               <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M16 7h6v6" />
                 <path d="m22 7-8.5 8.5-5-5L2 17" />
@@ -278,9 +317,10 @@ function Index() {
             </button>
           </div>
         </div>
-        <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-all"}>Browse full search<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></button>
+        <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 qs-all"} type="button" onClick={openFullSearch}>Browse full search<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg></button>
       </div>
-      <div className={"fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg \x74ranslate-x-[\x2d50%] \x74ranslate-y-[\x2d50%] gap-4 \x62order bg-background p-6 \x73hadow-lg duration-200 \x64ata-[\x73tate=\x6fpen]:\x61nimate-in \x64ata-[\x73tate=\x63losed]:\x61nimate-out \x64ata-[\x73tate=\x63losed]:\x66ade-out-0 \x64ata-[\x73tate=\x6fpen]:\x66ade-in-0 \x64ata-[\x73tate=\x63losed]:\x7aoom-out-95 \x64ata-[\x73tate=\x6fpen]:\x7aoom-in-95 \x73m:\x72ounded-lg install-ui install-dialog"} data-import-mobile-style={"0"} data-state={openMenu0 === "observed-2" ? "open" : ("open")} hidden={openMenu0 === "observed-2" ? undefined : (true)} ref={node => { menuRoot3.current = node; }} style={openMenu0 === "observed-2" ? { pointerEvents: "auto", transform: "translate3d(0px, 0px, 0px) scale3d(1, 1, 1) rotate(0deg)", filter: "blur(0px)", opacity: "1" } as CSSProperties : ({ pointerEvents: "auto", transform: "translate3d(0px, 0px, 0px) scale3d(1, 1, 1) rotate(0deg)", filter: "blur(0px)", opacity: "1", display: "none" } as CSSProperties)} role="dialog" id="radix-_R_15aq_" data-app="library" tabIndex={-1} aria-describedby="radix-_R_15aqH2_" aria-labelledby="radix-_R_15aqH1_" data-site-import-observed-popup="" data-site-import-responsive="281">
+      {openMenu0 === "observed-2" ? <div className="fixed inset-0 z-50 bg-black/80" data-state="open" aria-hidden="true" onClick={closePopup} /> : null}
+      <div className={"fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg \x74ranslate-x-[\x2d50%] \x74ranslate-y-[\x2d50%] gap-4 \x62order bg-background p-6 \x73hadow-lg duration-200 \x64ata-[\x73tate=\x6fpen]:\x61nimate-in \x64ata-[\x73tate=\x63losed]:\x61nimate-out \x64ata-[\x73tate=\x63losed]:\x66ade-out-0 \x64ata-[\x73tate=\x6fpen]:\x66ade-in-0 \x64ata-[\x73tate=\x63losed]:\x7aoom-out-95 \x64ata-[\x73tate=\x6fpen]:\x7aoom-in-95 \x73m:\x72ounded-lg install-ui install-dialog"} data-import-mobile-style={"0"} data-state="open" hidden={openMenu0 !== "observed-2"} aria-modal="true" style={openMenu0 === "observed-2" ? { pointerEvents: "auto", transform: "translate3d(0px, 0px, 0px) scale3d(1, 1, 1) rotate(0deg)", filter: "blur(0px)", opacity: "1" } as CSSProperties : ({ pointerEvents: "auto", transform: "translate3d(0px, 0px, 0px) scale3d(1, 1, 1) rotate(0deg)", filter: "blur(0px)", opacity: "1", display: "none" } as CSSProperties)} role="dialog" id="radix-_R_15aq_" data-app="library" tabIndex={-1} aria-describedby="radix-_R_15aqH2_" aria-labelledby="radix-_R_15aqH1_" data-site-import-observed-popup="" data-site-import-responsive="281">
         <div className="install-dialog-hero">
           <img className="install-dialog-mascot" alt="" width="480" height="683" src="/site-assets/a4014d2ec53b7475.webp" />
         </div>
@@ -291,8 +331,10 @@ function Index() {
           <li>Full-screen, no browser bars</li>
           <li>Free — no app store needed</li>
         </ul>
-        <button className="install-ui-primary" type="button"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /></svg>Install Fresh App</button>
-        <button className={"absolute right-4 top-4 rounded-sm opacity-70 \x72ing-offset-background cursor-pointer transition-opacity hover:opacity-100 \x66ocus:\x6futline-hidden \x66ocus:\x72ing-2 \x66ocus:\x72ing-ring \x66ocus:\x72ing-offset-2 \x64isabled:\x70ointer-events-none \x64ata-[\x73tate=\x6fpen]:\x62g-accent \x64ata-[\x73tate=\x6fpen]:\x74ext-muted-foreground"} onClick={event => { event.preventDefault(); event.stopPropagation(); setOpenMenu0(null); }} type="button">
+        <div className="install-dialog-steps">
+          <p>Open your browser’s menu and choose <strong>Install app</strong> or <strong>Add to Home Screen</strong>. On a computer, look for the install icon in the address bar.</p>
+        </div>
+        <button className={"absolute right-4 top-4 rounded-sm opacity-70 \x72ing-offset-background cursor-pointer transition-opacity hover:opacity-100 \x66ocus:\x6futline-hidden \x66ocus:\x72ing-2 \x66ocus:\x72ing-ring \x66ocus:\x72ing-offset-2 \x64isabled:\x70ointer-events-none \x64ata-[\x73tate=\x6fpen]:\x62g-accent \x64ata-[\x73tate=\x6fpen]:\x74ext-muted-foreground"} onClick={closePopup} type="button">
           <svg className="h-4 w-4" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M18 6 6 18" />
             <path d="m6 6 12 12" />
@@ -305,6 +347,47 @@ function Index() {
 }
 
 function ImportedNavLibraryNavigation() {
+  const [openPath, setOpenPath] = useState<string[]>([]);
+  const controlClass = "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-menu-control";
+  const renderList = (nodes: LibraryMenuNode[], depth: number): ReactNode => (
+    <ul className={"library-menu-list library-menu-depth-" + depth}>
+      {nodes.map(node => {
+        if (node.href) {
+          return (
+            <li key={node.href + node.label}>
+              <a className={controlClass} href={node.href}>
+                <span>{node.label}</span>
+              </a>
+            </li>
+          );
+        }
+        const expanded = openPath[depth] === node.label;
+        return (
+          <li key={node.label}>
+            <button className={controlClass} type="button" aria-expanded={expanded} onClick={() => setOpenPath(path => path[depth] === node.label ? path.slice(0, depth) : [...path.slice(0, depth), node.label])}>
+              {depth === 0 ? (
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 7v14" />
+              <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
+            </svg>
+              ) : null}
+              <span>{node.label}</span>
+              {expanded ? (
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+              ) : (
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+              )}
+            </button>
+            {expanded && node.children ? renderList(node.children, depth + 1) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
   return (
     <nav aria-label="Library navigation">
       <a className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-menu-control library-menu-home"} href="/">
@@ -314,44 +397,7 @@ function ImportedNavLibraryNavigation() {
         </svg>
         <span>Library home</span>
       </a>
-      <ul className="library-menu-list">
-        <li>
-          <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-menu-control"} type="button" aria-expanded="false">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 7v14" />
-              <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
-            </svg>
-            <span>Nursery Section</span>
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m9 18 6-6-6-6" />
-            </svg>
-          </button>
-        </li>
-        <li>
-          <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-menu-control"} type="button" aria-expanded="false">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 7v14" />
-              <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
-            </svg>
-            <span>Primary Section</span>
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m9 18 6-6-6-6" />
-            </svg>
-          </button>
-        </li>
-        <li>
-          <button className={"inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium cursor-pointer transition-colors \x66ocus-visible:\x6futline-hidden \x66ocus-visible:\x72ing-1 \x66ocus-visible:\x72ing-ring \x64isabled:\x70ointer-events-none disabled:opacity-50 \x64isabled:\x63ursor-not-allowed [&\x5fsvg]:\x70ointer-events-none [&\x5fsvg]:\x73ize-4 [&\x5fsvg]:\x73hrink-0 library-menu-control"} type="button" aria-expanded="false">
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 7v14" />
-              <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
-            </svg>
-            <span>Secondary Section</span>
-            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="m9 18 6-6-6-6" />
-            </svg>
-          </button>
-        </li>
-      </ul>
+      {renderList(libraryMenu, 0)}
     </nav>
   );
 }
