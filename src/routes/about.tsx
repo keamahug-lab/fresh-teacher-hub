@@ -9,7 +9,7 @@ import { useLibraryTheme } from "../hooks/use-library-theme";
 import capturedCSS from "../styles/pages/about.css?raw";
 
 export const Route = createFileRoute("/about")({
-  head: () => ({ meta: [{ title: "About Us | Fresh Teacher's Library" }, { name: "description", content: null }, { property: "og:title", content: "About Us | Fresh Teacher's Library" }, { property: "og:description", content: null }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: () => ({ meta: [{ title: "About Us | Fresh Teacher's Library" }, { name: "description", content: "About Fresh Teacher's Library: free lesson notes, past papers and schemes of work for Ugandan schools." }, { property: "og:title", content: "About Us | Fresh Teacher's Library" }, { property: "og:description", content: "About Fresh Teacher's Library: free lesson notes, past papers and schemes of work for Ugandan schools." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   staticData: { importedDocument: { html: { "lang": "en", "style": { colorScheme: "light" } as import("react").CSSProperties }, body: {  } } },
   component: Index,
 });
