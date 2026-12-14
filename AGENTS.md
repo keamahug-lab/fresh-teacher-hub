@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+
+- One-off jobs that copy external files into Cloudflare R2 live in `scripts/r2-migration/` with their own `package.json`, and run only from GitHub Actions workflows in `.github/workflows/`. Why: keeps the upload library out of the app bundle and the R2 secret out of the app.
+- Each migration reads a committed list (`thumbnails.json`: section, R2 key, source URL) instead of scraping the live site at run time. Why: the live site's hashed file names change on every deploy.
+- The R2 secret access key is only ever read from the `R2_SECRET_ACCESS_KEY` GitHub secret; never write it into a file.
