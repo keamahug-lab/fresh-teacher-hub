@@ -11457,3 +11457,10 @@ a.africaVotesChat { z-index: 2002; }
   }
 }
 
+/* Restored from the full capture (.site-import/pages/<page>/captured.css): rules for states
+   that were closed when the page was captured (nested class menu, phone backdrop, popups). */
+.library-menu-depth-1, .library-menu-depth-2, .library-menu-depth-3 { padding-left: 0.7em; }
+.library-menu-backdrop { z-index: 35; background: color-mix(in oklab, var(--appbar) 50%, transparent); border: 0px; border-radius: 0px; position: fixed; inset: 0px; }
+.library-mobile-open .library-menu-backdrop { z-index: 55; }
+.install-dialog-steps { text-align: left; background: color-mix(in oklab, var(--iu-ink) 6%, transparent); border: 1px solid var(--iu-edge); border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.6; }
+.qs-overlay { z-index: 3100; background: color-mix(in oklab, var(--foreground) 48%, transparent); }

@@ -522,7 +522,7 @@ function Index() {
             <path d="m21 21-4.34-4.34" />
             <circle cx="11" cy="11" r="8" />
           </svg>
-          <input autoComplete="off" spellCheck="false" placeholder="Subject, class or document…" aria-label="Quick search" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="quick-search-options" type="search" ref={searchInput} value={searchQuery} onChange={event => setSearchQuery(event.target.value)} {...({ enterkeyhint: "search" } as any)} />
+          <input autoComplete="off" spellCheck="false" placeholder="Subject, class or document…" aria-label="Quick search" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="quick-search-options" type="search" ref={searchInput} value={searchQuery} onChange={event => setSearchQuery(event.target.value)} enterKeyHint="search" />
         </form>
         <div className="qs-results">
           <div className="qs-label">Popular searches</div>
