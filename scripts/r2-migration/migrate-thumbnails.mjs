@@ -58,10 +58,9 @@ async function fetchImage(item) {
         },
       });
       if (!res.ok) {
-        const error = new SourceError(`source answered HTTP ${res.status}`);
+        lastError = new SourceError(`source answered HTTP ${res.status}`);
         // A missing or forbidden file will not appear on a retry.
-        if (res.status < 500 && res.status !== 429 && res.status !== 408) throw error;
-        lastError = error;
+        if (res.status < 500 && res.status !== 429 && res.status !== 408) throw lastError;
       } else {
         const body = Buffer.from(await res.arrayBuffer());
         if (body.length === 0) throw new SourceError("source returned an empty file");
@@ -79,8 +78,8 @@ async function fetchImage(item) {
         return { body, contentType };
       }
     } catch (error) {
-      if (error instanceof SourceError && !lastError) throw error;
-      if (error instanceof SourceError && lastError !== error) throw error;
+      // Our own verdicts are final; network errors and timeouts are tried again.
+      if (error instanceof SourceError) throw error;
       lastError = error;
     }
     if (attempt < ATTEMPTS) await sleep(1000 * attempt);
