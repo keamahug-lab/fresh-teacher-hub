@@ -88,11 +88,16 @@ async function fetchImage(item) {
 }
 
 async function createBucketClient() {
-  const missing = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME"].filter(
-    (name) => !env[name],
-  );
+  const missing = [
+    "R2_ACCOUNT_ID",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_BUCKET_NAME",
+  ].filter((name) => !env[name]);
   if (missing.length > 0) {
-    throw new Error(`Missing settings: ${missing.join(", ")}. Add them as GitHub repository secrets.`);
+    throw new Error(
+      `Missing settings: ${missing.join(", ")}. Add them as GitHub repository secrets.`,
+    );
   }
   const { S3Client, PutObjectCommand, HeadObjectCommand } = await import("@aws-sdk/client-s3");
   const client = new S3Client({
@@ -201,7 +206,9 @@ async function main() {
 
   console.log("\nSummary:", JSON.stringify(summary, null, 2));
   if (summary.sourceFailed > 0) {
-    console.log("Images whose current host no longer serves them were left out; see thumbnails-report.json.");
+    console.log(
+      "Images whose current host no longer serves them were left out; see thumbnails-report.json.",
+    );
   }
   if (aborted) {
     throw new Error(
@@ -209,7 +216,9 @@ async function main() {
     );
   }
   if (summary.bucketFailed > 0) {
-    throw new Error(`${summary.bucketFailed} files could not be written to R2. Run the workflow again to retry them.`);
+    throw new Error(
+      `${summary.bucketFailed} files could not be written to R2. Run the workflow again to retry them.`,
+    );
   }
 }
 
