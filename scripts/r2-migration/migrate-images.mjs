@@ -139,7 +139,9 @@ async function createBucketClient() {
   const names = ["R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET_NAME"];
   const missing = names.filter((name) => !setting(name));
   if (missing.length > 0) {
-    throw new Error(`Missing settings: ${missing.join(", ")}. Add them as GitHub repository secrets.`);
+    throw new Error(
+      `Missing settings: ${missing.join(", ")}. Add them as GitHub repository secrets.`,
+    );
   }
   const { S3Client, PutObjectCommand, ListObjectsV2Command } = await import("@aws-sdk/client-s3");
   const client = new S3Client({
@@ -221,11 +223,15 @@ async function loadItems(manifest) {
     let root = projectRoot;
     if (manifest.repo) {
       root = await mkdtemp(path.join(tmpdir(), "r2-source-"));
-      console.log(`Fetching ${manifest.folder} of ${manifest.repo} at ${manifest.commit.slice(0, 7)}...`);
+      console.log(
+        `Fetching ${manifest.folder} of ${manifest.repo} at ${manifest.commit.slice(0, 7)}...`,
+      );
       checkOutFolder(manifest.repo, manifest.commit, manifest.folder, root);
     }
     const dir = path.join(root, manifest.folder);
-    const where = manifest.repo ? `${manifest.repo}@${manifest.commit.slice(0, 7)}` : "this repository";
+    const where = manifest.repo
+      ? `${manifest.repo}@${manifest.commit.slice(0, 7)}`
+      : "this repository";
     return (await listImages(dir)).map((file) => {
       const relative = path.relative(dir, file).split(path.sep).join("/");
       return {
@@ -239,8 +245,11 @@ async function loadItems(manifest) {
 }
 
 async function main() {
-  if (!/^[a-z0-9-]+$/.test(MANIFEST)) throw new Error('Set MANIFEST to a list name, for example "music".');
-  const manifest = JSON.parse(await readFile(path.join(here, "manifests", `${MANIFEST}.json`), "utf8"));
+  if (!/^[a-z0-9-]+$/.test(MANIFEST))
+    throw new Error('Set MANIFEST to a list name, for example "music".');
+  const manifest = JSON.parse(
+    await readFile(path.join(here, "manifests", `${MANIFEST}.json`), "utf8"),
+  );
   let items = await loadItems(manifest);
   // Sorting by key mixes the source hosts, so no single host gets all requests at once.
   items.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -353,7 +362,9 @@ async function main() {
     );
   }
   if (summary.bucketFailed > 0) {
-    throw new Error(`${summary.bucketFailed} files could not be written to R2. Run the workflow again to retry them.`);
+    throw new Error(
+      `${summary.bucketFailed} files could not be written to R2. Run the workflow again to retry them.`,
+    );
   }
 }
 
