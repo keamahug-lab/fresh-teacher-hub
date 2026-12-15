@@ -181,14 +181,26 @@ async function createBucketClient() {
   };
 }
 
-/** Fetches one folder of a public GitHub repository at a fixed commit. */
-function checkOutFolder(repo, commit, folder, into) {
-  const git = (...args) => execFileSync("git", args, { cwd: into, stdio: "inherit" });
-  git("init", "--quiet");
-  git("remote", "add", "origin", `https://github.com/${repo}.git`);
-  git("sparse-checkout", "set", "--no-cone", `/${folder}/`);
-  git("fetch", "--quiet", "--depth", "1", "--filter=blob:none", "origin", commit);
-  git("checkout", "--quiet", "FETCH_HEAD");
+/** Unpacks one folder of a public GitHub repository, at a fixed commit, from GitHub's archive download. */
+function fetchFolder(repo, commit, folder, into) {
+  execFileSync(
+    "bash",
+    [
+      "-o",
+      "pipefail",
+      "-c",
+      'curl -fsSL --retry 3 "$ARCHIVE" | tar -xz -C "$INTO" --strip-components=1 --wildcards "*/$FOLDER/*"',
+    ],
+    {
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        ARCHIVE: `https://codeload.github.com/${repo}/tar.gz/${commit}`,
+        INTO: into,
+        FOLDER: folder,
+      },
+    },
+  );
 }
 
 async function listImages(dir) {
@@ -226,7 +238,7 @@ async function loadItems(manifest) {
       console.log(
         `Fetching ${manifest.folder} of ${manifest.repo} at ${manifest.commit.slice(0, 7)}...`,
       );
-      checkOutFolder(manifest.repo, manifest.commit, manifest.folder, root);
+      fetchFolder(manifest.repo, manifest.commit, manifest.folder, root);
     }
     const dir = path.join(root, manifest.folder);
     const where = manifest.repo
