@@ -596,7 +596,7 @@ async function main() {
   }
   if (overBudget) {
     console.log(
-      `Stopped at the size limit (MAX_GB=${MAX_GB}): ${summary.notReached} files were not reached. Run again with a higher limit to continue.`,
+      `Stopped at the size limit (MAX_GB=${MAX_GB}): ${summary.notReached} files were not reached. Run again to continue with the next batch.`,
     );
   }
   if (aborted) {
