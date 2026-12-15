@@ -32,5 +32,7 @@ use the editor.
 ## Project rules
 
 - One-off jobs that copy external files into Cloudflare R2 live in `scripts/r2-migration/` with their own `package.json`, and run only from GitHub Actions workflows in `.github/workflows/`. Why: keeps the upload library out of the app bundle and the R2 secret out of the app.
-- Each migration reads a committed list (`thumbnails.json`: section, R2 key, source URL) instead of scraping the live site at run time. Why: the live site's hashed file names change on every deploy.
+- Each migration reads a committed list in `scripts/r2-migration/manifests/<name>.json` (exact keys, a list of addresses, or a folder of a GitHub repository pinned to a commit) instead of scraping the live site at run time. Why: the live site's hashed file names change on every deploy.
+- `migrate-images.mjs` is the only upload script and `.github/workflows/migrate-images.yml` runs every list as its own parallel job; add a new batch as a manifest plus a matrix row, not a new script. Why: one resumable code path for every batch.
+- An image known only by its address is stored under `keyPrefix + first 20 hex of sha1(address) + extension` (`keyForUrl`). Why: the site can compute the R2 address without a lookup table.
 - The R2 secret access key is only ever read from the `R2_SECRET_ACCESS_KEY` GitHub secret; never write it into a file.
