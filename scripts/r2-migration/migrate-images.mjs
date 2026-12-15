@@ -1,16 +1,22 @@
-// Copies the images named by one list in manifests/ into the Cloudflare R2
-// bucket. Runs in GitHub Actions (.github/workflows/migrate-images.yml).
-// Images are held in memory only; the one thing written is the report.
+// Copies the files named by one list in manifests/ into a Cloudflare R2
+// bucket: images (.github/workflows/migrate-images.yml) or, for a list with
+// "kind": "audio", songs (.github/workflows/migrate-songs.yml).
+// Files are held in memory only; the one thing written is the report.
 //
-// A list (manifests/<name>.json) takes one of three shapes:
+// A list (manifests/<name>.json) takes one of four shapes:
 //   [{ key, source }]  or  { items: [{ key, source }] }   exact R2 key per address
 //   { keyPrefix, urls: [...] }       key = keyPrefix + hash of the address + extension
 //   { keyPrefix, folder, repo?, commit? }   every image in a folder, of this
 //                                    repository or of a public GitHub repository
+//   { keyPrefix, catalog, repo, commit }   every track's audio_url in a folder of
+//                                    artist files, most popular artist first;
+//                                    key = keyPrefix + hash of the address + extension
 //
 // Environment:
 //   MANIFEST            list name, for example "music" (required)
 //   SHARD               "2/3" handles the second third of the list (default: all)
+//   LIMIT               only the first N files of the list, in the list's own order
+//   MAX_GB              stop once this run has uploaded this much (shared evenly by the shards)
 //   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME  (required unless DRY_RUN)
 //   R2_PUBLIC_BASE_URL  public address of the bucket, used in the report
 //   DRY_RUN=true        only check that each image can be read
@@ -36,9 +42,14 @@ const CONCURRENCY = Math.max(1, Number(setting("CONCURRENCY")) || 16);
 const TIMEOUT_MS = Math.max(1000, Number(setting("FETCH_TIMEOUT_MS")) || 20_000);
 const ATTEMPTS = Math.max(1, Number(setting("FETCH_ATTEMPTS")) || 3);
 const PUBLIC_BASE = setting("R2_PUBLIC_BASE_URL").replace(/\/+$/, "");
-const MAX_BYTES = 15 * 1024 * 1024;
+const LIMIT = Math.max(0, Math.floor(Number(setting("LIMIT")) || 0));
+const MAX_GB = Math.max(0, Number(setting("MAX_GB")) || 0);
+const MEGABYTE = 1024 * 1024;
+// Set from the list in main(): "image" or "audio", and the largest file accepted.
+let KIND = "image";
+let MAX_BYTES = 15 * MEGABYTE;
 
-const TYPE_BY_EXT = {
+const IMAGE_TYPE_BY_EXT = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
@@ -48,6 +59,14 @@ const TYPE_BY_EXT = {
   ".ico": "image/x-icon",
   ".avif": "image/avif",
 };
+const AUDIO_TYPE_BY_EXT = {
+  ".mp3": "audio/mpeg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".aac": "audio/aac",
+  ".ogg": "audio/ogg",
+};
+const TYPE_BY_EXT = { ...IMAGE_TYPE_BY_EXT, ...AUDIO_TYPE_BY_EXT };
 
 class SourceError extends Error {}
 
@@ -68,19 +87,34 @@ function sniffType(body) {
   return "";
 }
 
+/** The audio type the first bytes prove, or "" when they prove nothing. */
+function sniffAudioType(body) {
+  const ascii = (start, end) => body.subarray(start, end).toString("latin1");
+  if (body.length < 12) return "";
+  if (ascii(0, 3) === "ID3") return "audio/mpeg";
+  if (body[0] === 0xff && (body[1] & 0xe0) === 0xe0) return "audio/mpeg";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WAVE") return "audio/wav";
+  if (ascii(0, 4) === "OggS") return "audio/ogg";
+  if (ascii(4, 8) === "ftyp") return "audio/mp4";
+  return "";
+}
+
 /** Rejects web pages and empty files; returns the content type to store. */
-function checkImage(body, key, header = "") {
+function checkFile(body, key, header = "") {
   if (body.length === 0) throw new SourceError("source returned an empty file");
-  if (body.length > MAX_BYTES) throw new SourceError("file is larger than 15 MB");
-  const sniffed = sniffType(body);
+  if (body.length > MAX_BYTES) {
+    throw new SourceError(`file is larger than ${MAX_BYTES / MEGABYTE} MB`);
+  }
+  const sniffed = KIND === "audio" ? sniffAudioType(body) : sniffType(body);
   if (sniffed) return sniffed;
   const start = body.subarray(0, 300).toString("latin1").trimStart().toLowerCase();
   if (start.startsWith("<!doctype") || start.startsWith("<html") || header.includes("html")) {
-    throw new SourceError("source is a web page, not an image");
+    throw new SourceError(`source is a web page, not ${KIND === "audio" ? "a song" : "an image"}`);
   }
-  if (header.startsWith("image/")) return header;
-  const byExt = TYPE_BY_EXT[path.extname(key).toLowerCase()];
-  if (!byExt) throw new SourceError(`source is not an image (${header || "no content type"})`);
+  if (header.startsWith(`${KIND}/`)) return header;
+  const types = KIND === "audio" ? AUDIO_TYPE_BY_EXT : IMAGE_TYPE_BY_EXT;
+  const byExt = types[path.extname(key).toLowerCase()];
+  if (!byExt) throw new SourceError(`source is not ${KIND} (${header || "no content type"})`);
   return byExt;
 }
 
@@ -90,7 +124,7 @@ async function readImage(item) {
     const body = await readFile(item.file).catch((error) => {
       throw new SourceError(error.message);
     });
-    return { body, contentType: checkImage(body, item.key) };
+    return { body, contentType: checkFile(body, item.key) };
   }
   let lastError;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
@@ -100,7 +134,7 @@ async function readImage(item) {
         signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: {
           "User-Agent": "Mozilla/5.0 (compatible; FreshTeacherR2Migration/1.0)",
-          Accept: "image/*,*/*;q=0.8",
+          Accept: `${KIND}/*,*/*;q=0.8`,
         },
       });
       if (!res.ok) {
@@ -110,7 +144,7 @@ async function readImage(item) {
       } else {
         const body = Buffer.from(await res.arrayBuffer());
         const header = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-        return { body, contentType: checkImage(body, item.key, header) };
+        return { body, contentType: checkFile(body, item.key, header) };
       }
     } catch (error) {
       // Our own verdicts are final; network errors and timeouts are tried again.
@@ -206,14 +240,33 @@ function fetchFolder(repo, commit, folder, into) {
 async function listImages(dir) {
   const files = [];
   for (const entry of await readdir(dir, { withFileTypes: true, recursive: true })) {
-    if (entry.isFile() && TYPE_BY_EXT[path.extname(entry.name).toLowerCase()]) {
+    if (entry.isFile() && IMAGE_TYPE_BY_EXT[path.extname(entry.name).toLowerCase()]) {
       files.push(path.join(entry.parentPath, entry.name));
     }
   }
   return files;
 }
 
-/** The R2 key of an image known only by its address: stable, so the site can compute it too. */
+/**
+ * Every track of a folder of artist files ({ artist: { alltime_rank }, tracks: [{ audio_url }] }),
+ * the most popular artist first, so LIMIT picks the songs people play most.
+ */
+async function loadCatalog(dir, keyPrefix) {
+  const artists = [];
+  for (const name of (await readdir(dir)).sort()) {
+    if (!name.endsWith(".json")) continue;
+    const { artist, tracks } = JSON.parse(await readFile(path.join(dir, name), "utf8"));
+    const rank = Number(artist?.alltime_rank) || Number.MAX_SAFE_INTEGER;
+    const sources = (tracks || []).map((track) => track.audio_url).filter(Boolean);
+    artists.push({ rank, sources });
+  }
+  artists.sort((a, b) => a.rank - b.rank);
+  return artists.flatMap(({ sources }) =>
+    sources.map((source) => ({ key: keyForUrl(keyPrefix, source), source })),
+  );
+}
+
+/** The R2 key of a file known only by its address: stable, so the site can compute it too. */
 export function keyForUrl(keyPrefix, url) {
   let ext = "";
   try {
@@ -230,6 +283,14 @@ async function loadItems(manifest) {
   if (manifest.items) return manifest.items;
   if (manifest.urls) {
     return manifest.urls.map((source) => ({ key: keyForUrl(manifest.keyPrefix, source), source }));
+  }
+  if (manifest.catalog) {
+    const root = await mkdtemp(path.join(tmpdir(), "r2-source-"));
+    console.log(
+      `Fetching ${manifest.catalog} of ${manifest.repo} at ${manifest.commit.slice(0, 7)}...`,
+    );
+    fetchFolder(manifest.repo, manifest.commit, manifest.catalog, root);
+    return loadCatalog(path.join(root, manifest.catalog), manifest.keyPrefix);
   }
   if (manifest.folder) {
     let root = projectRoot;
@@ -253,7 +314,7 @@ async function loadItems(manifest) {
       };
     });
   }
-  throw new Error(`manifests/${MANIFEST}.json has no items, urls or folder.`);
+  throw new Error(`manifests/${MANIFEST}.json has no items, urls, catalog or folder.`);
 }
 
 async function main() {
@@ -262,16 +323,26 @@ async function main() {
   const manifest = JSON.parse(
     await readFile(path.join(here, "manifests", `${MANIFEST}.json`), "utf8"),
   );
-  let items = await loadItems(manifest);
+  if (manifest.kind === "audio") {
+    KIND = "audio";
+    MAX_BYTES = 100 * MEGABYTE;
+  }
+  const seen = new Set();
+  let items = (await loadItems(manifest)).filter(
+    (item) => !seen.has(item.key) && seen.add(item.key),
+  );
+  const listed = items.length;
+  if (LIMIT > 0) items = items.slice(0, LIMIT);
   // Sorting by key mixes the source hosts, so no single host gets all requests at once.
   items.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  items = items.filter((item, index) => index === 0 || item.key !== items[index - 1].key);
 
   const [shard, shards] = (setting("SHARD") || "1/1").split("/").map(Number);
   if (!(shard >= 1 && shard <= shards)) throw new Error('SHARD must look like "2/3".');
   if (shards > 1) items = items.filter((_, index) => index % shards === shard - 1);
   const runName = shards > 1 ? `${MANIFEST}-${shard}-of-${shards}` : MANIFEST;
   if (items.length === 0) throw new Error(`The ${MANIFEST} list is empty.`);
+  // Each shard gets an equal part of the size limit, so all of them together stay under it.
+  const budgetBytes = MAX_GB > 0 ? (MAX_GB * 1024 * MEGABYTE) / shards : Infinity;
 
   const bucket = DRY_RUN ? null : await createBucketClient();
   const stored = new Set();
@@ -285,7 +356,8 @@ async function main() {
   }
   const todo = items.filter((item) => !stored.has(item.key));
   console.log(
-    `${runName}: ${items.length} images, ${items.length - todo.length} already in the bucket. ` +
+    `${runName}: ${items.length} files${LIMIT > 0 ? ` (the first ${LIMIT} of ${listed}, split over ${shards})` : ""}, ` +
+      `${items.length - todo.length} already in the bucket. ` +
       `${DRY_RUN ? "Dry run: checking" : "Copying"} ${todo.length}, ${CONCURRENCY} at a time.`,
   );
 
@@ -294,12 +366,14 @@ async function main() {
     .map(({ key, source }) => ({ key, source, status: "skipped" }));
   let bucketFailures = 0;
   let uploads = 0;
+  let uploadedBytes = 0;
   let aborted = false;
+  let overBudget = false;
   let next = 0;
   const started = Date.now();
 
   async function worker() {
-    while (next < todo.length && !aborted) {
+    while (next < todo.length && !aborted && !overBudget) {
       const item = todo[next++];
       const result = { key: item.key, source: item.source };
       try {
@@ -315,6 +389,8 @@ async function main() {
             await bucket.put(item.key, body, contentType);
           }
           uploads++;
+          uploadedBytes += body.length;
+          if (uploadedBytes >= budgetBytes) overBudget = true;
           result.status = "uploaded";
         } else {
           result.status = "ok";
@@ -353,6 +429,7 @@ async function main() {
     alreadyInBucket: count("skipped"),
     sourceFailed: count("source-failed"),
     bucketFailed: count("bucket-failed"),
+    notReached: items.length - results.length,
     megabytes: Number((totalBytes / 1024 / 1024).toFixed(1)),
     minutes: Number(((Date.now() - started) / 60000).toFixed(1)),
   };
@@ -366,7 +443,12 @@ async function main() {
 
   console.log("\nSummary:", JSON.stringify(summary, null, 2));
   if (summary.sourceFailed > 0) {
-    console.log("Images their current host no longer serves were left out; the report lists them.");
+    console.log("Files their current host no longer serves were left out; the report lists them.");
+  }
+  if (overBudget) {
+    console.log(
+      `Stopped at the size limit (MAX_GB=${MAX_GB}): ${summary.notReached} files were not reached. Run again with a higher limit to continue.`,
+    );
   }
   if (aborted) {
     throw new Error(
