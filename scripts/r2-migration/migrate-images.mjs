@@ -328,7 +328,7 @@ async function createBucketClient() {
     /** fileName, for documents, is the name the browser saves the file under. */
     async put(Key, body, contentType, fileName) {
       const disposition = fileName
-        ? `inline; filename="${fileName.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`
+        ? `inline; filename="${fileName.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`
         : undefined;
       await client.send(
         new PutObjectCommand({
