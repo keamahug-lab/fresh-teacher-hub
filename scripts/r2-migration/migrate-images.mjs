@@ -239,6 +239,35 @@ export function downloadAddress(source) {
   return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(id)}&export=download&confirm=t`;
 }
 
+/**
+ * The headers Chrome sends when a visitor opens a file from the host's own
+ * pages. Several hosts answer an unknown client with a web page or HTTP 403.
+ */
+function browserHeaders(address) {
+  const headers = {
+    "User-Agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    Accept:
+      KIND === "document"
+        ? "text/html,application/xhtml+xml,application/xml;q=0.9,application/pdf,*/*;q=0.8"
+        : `${KIND}/*,*/*;q=0.8`,
+    "Accept-Language": "en-US,en;q=0.9",
+    "Sec-CH-UA": '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+    "Sec-CH-UA-Mobile": "?0",
+    "Sec-CH-UA-Platform": '"Windows"',
+    "Sec-Fetch-Dest": KIND === "document" ? "document" : KIND,
+    "Sec-Fetch-Mode": KIND === "document" ? "navigate" : "no-cors",
+    "Sec-Fetch-Site": "same-origin",
+    "Upgrade-Insecure-Requests": "1",
+  };
+  try {
+    headers.Referer = `${new URL(address).origin}/`;
+  } catch {
+    // An address that cannot be parsed fails in fetch with its own message.
+  }
+  return headers;
+}
+
 /** Reads one file into memory, retrying temporary failures. */
 async function readImage(item) {
   if (item.file) {
@@ -250,13 +279,11 @@ async function readImage(item) {
   let lastError;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     try {
-      const res = await fetch(KIND === "document" ? downloadAddress(item.source) : item.source, {
+      const address = KIND === "document" ? downloadAddress(item.source) : item.source;
+      const res = await fetch(address, {
         redirect: "follow",
         signal: AbortSignal.timeout(TIMEOUT_MS),
-        headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; FreshTeacherR2Migration/1.0)",
-          Accept: KIND === "document" ? "*/*" : `${KIND}/*,*/*;q=0.8`,
-        },
+        headers: browserHeaders(address),
       });
       if (!res.ok) {
         lastError = new SourceError(`source answered HTTP ${res.status}`);
