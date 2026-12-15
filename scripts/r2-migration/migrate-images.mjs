@@ -1,11 +1,13 @@
 // Copies the files named by one list in manifests/ into a Cloudflare R2
-// bucket: images (.github/workflows/migrate-images.yml) or, for a list with
-// "kind": "audio", songs (.github/workflows/migrate-songs.yml).
+// bucket: images (.github/workflows/migrate-images.yml), songs for a list with
+// "kind": "audio" (.github/workflows/migrate-songs.yml) or library documents
+// for a list with "kind": "document" (.github/workflows/migrate-documents.yml).
 // Files are held in memory only; the one thing written is the report.
 //
 // A list (manifests/<name>.json) takes one of four shapes:
 //   [{ key, source }]  or  { items: [{ key, source }] }   exact R2 key per address
 //   { keyPrefix, urls: [...] }       key = keyPrefix + hash of the address + extension
+//                                    (a list in its own order, so LIMIT takes a mixed sample)
 //   { keyPrefix, folder, repo?, commit? }   every image in a folder, of this
 //                                    repository or of a public GitHub repository
 //   { keyPrefix, catalog, repo, commit }   every track's audio_url in a folder of
@@ -45,7 +47,7 @@ const PUBLIC_BASE = setting("R2_PUBLIC_BASE_URL").replace(/\/+$/, "");
 const LIMIT = Math.max(0, Math.floor(Number(setting("LIMIT")) || 0));
 const MAX_GB = Math.max(0, Number(setting("MAX_GB")) || 0);
 const MEGABYTE = 1024 * 1024;
-// Set from the list in main(): "image" or "audio", and the largest file accepted.
+// Set from the list in main(): "image", "audio" or "document", and the largest file accepted.
 let KIND = "image";
 let MAX_BYTES = 15 * MEGABYTE;
 
@@ -67,6 +69,22 @@ const AUDIO_TYPE_BY_EXT = {
   ".ogg": "audio/ogg",
 };
 const TYPE_BY_EXT = { ...IMAGE_TYPE_BY_EXT, ...AUDIO_TYPE_BY_EXT };
+const DOCUMENT_TYPE_BY_EXT = {
+  ".pdf": "application/pdf",
+  ".doc": "application/msword",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".ppt": "application/vnd.ms-powerpoint",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  ".xls": "application/vnd.ms-excel",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".rtf": "application/rtf",
+  ".zip": "application/zip",
+  ".rar": "application/vnd.rar",
+};
+const EXT_BY_DOCUMENT_TYPE = Object.fromEntries(
+  Object.entries(DOCUMENT_TYPE_BY_EXT).map(([ext, type]) => [type, ext]),
+);
+const KIND_LABEL = { image: "an image", audio: "a song", document: "a document" };
 
 class SourceError extends Error {}
 
@@ -99,17 +117,100 @@ function sniffAudioType(body) {
   return "";
 }
 
+/**
+ * The document type the first bytes prove, or "" when they prove nothing.
+ * Word, PowerPoint and Excel share one container, so the name decides between them.
+ */
+function sniffDocumentType(body, name) {
+  const ascii = (start, end) => body.subarray(start, end).toString("latin1");
+  if (body.length < 12) return "";
+  const named = DOCUMENT_TYPE_BY_EXT[path.extname(name).toLowerCase()] || "";
+  if (ascii(0, 1024).includes("%PDF-")) return DOCUMENT_TYPE_BY_EXT[".pdf"];
+  if (ascii(0, 5) === "{\\rtf") return DOCUMENT_TYPE_BY_EXT[".rtf"];
+  if (ascii(0, 4) === "Rar!") return DOCUMENT_TYPE_BY_EXT[".rar"];
+  if (ascii(0, 2) === "PK" && body[2] <= 8 && body[3] <= 8) {
+    if (/\.(docx|pptx|xlsx|zip)$/i.test(name)) return named;
+    // No usable name: the folders inside an Office file say which kind it is.
+    const inside = ascii(0, 4096);
+    if (inside.includes("word/")) return DOCUMENT_TYPE_BY_EXT[".docx"];
+    if (inside.includes("ppt/")) return DOCUMENT_TYPE_BY_EXT[".pptx"];
+    if (inside.includes("xl/")) return DOCUMENT_TYPE_BY_EXT[".xlsx"];
+    if (inside.includes("[Content_Types].xml")) {
+      if (body.includes("word/document.xml")) return DOCUMENT_TYPE_BY_EXT[".docx"];
+      if (body.includes("ppt/presentation.xml")) return DOCUMENT_TYPE_BY_EXT[".pptx"];
+      if (body.includes("xl/workbook.xml")) return DOCUMENT_TYPE_BY_EXT[".xlsx"];
+    }
+    return DOCUMENT_TYPE_BY_EXT[".zip"];
+  }
+  if (body.readUInt32BE(0) === 0xd0cf11e0) {
+    return /\.(doc|ppt|xls)$/i.test(name) ? named : DOCUMENT_TYPE_BY_EXT[".doc"];
+  }
+  // A few library entries are scanned pages saved as pictures.
+  return sniffType(body);
+}
+
+/** The file name a download announces in its Content-Disposition header, or "". */
+function announcedName(disposition) {
+  const encoded = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(disposition || "");
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded[1].trim());
+    } catch {
+      // Fall through to the plain form.
+    }
+  }
+  const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/.exec(disposition || "");
+  return plain ? (plain[2] ?? plain[1]).trim() : "";
+}
+
+/** The name a document downloads under: the source's own name, ending in the right extension. */
+function downloadName(item, announced, contentType) {
+  let name = announced;
+  if (!name) {
+    try {
+      const url = new URL(item.source);
+      const fromQuery = [...url.searchParams.values()].find(
+        (value) => DOCUMENT_TYPE_BY_EXT[path.extname(value).toLowerCase()],
+      );
+      name = fromQuery || decodeURIComponent(url.pathname.split("/").filter(Boolean).pop() || "");
+    } catch {
+      name = "";
+    }
+  }
+  name = name
+    .split("/")
+    .pop()
+    .replace(/[\u0000-\u001f"\\]/g, "")
+    .trim()
+    .slice(-150);
+  const ext = EXT_BY_DOCUMENT_TYPE[contentType] || "";
+  if (!name || name.includes("?")) name = path.basename(item.key);
+  if (ext && path.extname(name).toLowerCase() !== ext) name += ext;
+  return name;
+}
+
 /** Rejects web pages and empty files; returns the content type to store. */
-function checkFile(body, key, header = "") {
+function checkFile(body, key, header = "", name = "") {
   if (body.length === 0) throw new SourceError("source returned an empty file");
   if (body.length > MAX_BYTES) {
     throw new SourceError(`file is larger than ${MAX_BYTES / MEGABYTE} MB`);
+  }
+  if (KIND === "document") {
+    const type = sniffDocumentType(body, name || key);
+    if (type) return type;
+    const opening = body.subarray(0, 300).toString("latin1").trimStart().toLowerCase();
+    const page = opening.startsWith("<!doctype") || opening.startsWith("<html");
+    throw new SourceError(
+      page || header.includes("html")
+        ? "source is a web page, not a document (it may be private or removed)"
+        : `source is not a document (${header || "no content type"})`,
+    );
   }
   const sniffed = KIND === "audio" ? sniffAudioType(body) : sniffType(body);
   if (sniffed) return sniffed;
   const start = body.subarray(0, 300).toString("latin1").trimStart().toLowerCase();
   if (start.startsWith("<!doctype") || start.startsWith("<html") || header.includes("html")) {
-    throw new SourceError(`source is a web page, not ${KIND === "audio" ? "a song" : "an image"}`);
+    throw new SourceError(`source is a web page, not ${KIND_LABEL[KIND]}`);
   }
   if (header.startsWith(`${KIND}/`)) return header;
   const types = KIND === "audio" ? AUDIO_TYPE_BY_EXT : IMAGE_TYPE_BY_EXT;
@@ -118,7 +219,27 @@ function checkFile(body, key, header = "") {
   return byExt;
 }
 
-/** Reads one image into memory, retrying temporary failures. */
+/**
+ * The address a file is downloaded from. Google Drive and Google Docs links in
+ * the library open a viewer page, so they are swapped for Google's download address.
+ */
+export function downloadAddress(source) {
+  let url;
+  try {
+    url = new URL(source);
+  } catch {
+    return source;
+  }
+  if (url.hostname !== "drive.google.com" && url.hostname !== "docs.google.com") return source;
+  if (url.pathname.includes("/export")) return source;
+  const id =
+    /\/(?:file|document|presentation|spreadsheets)\/d\/([\w-]{15,})/.exec(url.pathname)?.[1] ||
+    url.searchParams.get("id");
+  if (!id) return source;
+  return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(id)}&export=download&confirm=t`;
+}
+
+/** Reads one file into memory, retrying temporary failures. */
 async function readImage(item) {
   if (item.file) {
     const body = await readFile(item.file).catch((error) => {
@@ -129,12 +250,12 @@ async function readImage(item) {
   let lastError;
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     try {
-      const res = await fetch(item.source, {
+      const res = await fetch(KIND === "document" ? downloadAddress(item.source) : item.source, {
         redirect: "follow",
         signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: {
           "User-Agent": "Mozilla/5.0 (compatible; FreshTeacherR2Migration/1.0)",
-          Accept: `${KIND}/*,*/*;q=0.8`,
+          Accept: KIND === "document" ? "*/*" : `${KIND}/*,*/*;q=0.8`,
         },
       });
       if (!res.ok) {
@@ -144,7 +265,10 @@ async function readImage(item) {
       } else {
         const body = Buffer.from(await res.arrayBuffer());
         const header = (res.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
-        return { body, contentType: checkFile(body, item.key, header) };
+        if (KIND !== "document") return { body, contentType: checkFile(body, item.key, header) };
+        const announced = announcedName(res.headers.get("content-disposition"));
+        const contentType = checkFile(body, item.key, header, announced);
+        return { body, contentType, fileName: downloadName(item, announced, contentType) };
       }
     } catch (error) {
       // Our own verdicts are final; network errors and timeouts are tried again.
@@ -201,7 +325,11 @@ async function createBucketClient() {
       } while (ContinuationToken);
       return keys;
     },
-    async put(Key, body, contentType) {
+    /** fileName, for documents, is the name the browser saves the file under. */
+    async put(Key, body, contentType, fileName) {
+      const disposition = fileName
+        ? `inline; filename="${fileName.replace(/[^\x20-\x7e]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName)}`
+        : undefined;
       await client.send(
         new PutObjectCommand({
           Bucket,
@@ -209,6 +337,7 @@ async function createBucketClient() {
           Body: body,
           ContentType: contentType,
           CacheControl: "public, max-age=31536000, immutable",
+          ...(disposition ? { ContentDisposition: disposition } : {}),
         }),
       );
     },
@@ -266,23 +395,39 @@ async function loadCatalog(dir, keyPrefix) {
   );
 }
 
-/** The R2 key of a file known only by its address: stable, so the site can compute it too. */
-export function keyForUrl(keyPrefix, url) {
+/**
+ * The R2 key of a file known only by its address: stable, so the site can compute it too.
+ * A document's extension is read from the address alone: the end of its path or, failing
+ * that, the first query value that ends in one (ASBAT's key=, TutorView's file=). An
+ * address that shows none (Google Drive) gets a key without an extension.
+ */
+export function keyForUrl(keyPrefix, url, kind = "image") {
   let ext = "";
   try {
-    ext = path.extname(new URL(url).pathname).toLowerCase();
+    const parsed = new URL(url);
+    ext = path.extname(parsed.pathname).toLowerCase();
+    if (kind === "document" && !DOCUMENT_TYPE_BY_EXT[ext]) {
+      ext =
+        [...parsed.searchParams.values()]
+          .map((value) => path.extname(value).toLowerCase())
+          .find((valueExt) => DOCUMENT_TYPE_BY_EXT[valueExt]) || "";
+    }
   } catch {
     // An address that does not parse keeps no extension and fails later as a source error.
   }
   const hash = createHash("sha1").update(url).digest("hex").slice(0, 20);
-  return `${keyPrefix}${hash}${TYPE_BY_EXT[ext] ? ext : ""}`;
+  const known = kind === "document" ? DOCUMENT_TYPE_BY_EXT[ext] : TYPE_BY_EXT[ext];
+  return `${keyPrefix}${hash}${known ? ext : ""}`;
 }
 
 async function loadItems(manifest) {
   if (Array.isArray(manifest)) return manifest;
   if (manifest.items) return manifest.items;
   if (manifest.urls) {
-    return manifest.urls.map((source) => ({ key: keyForUrl(manifest.keyPrefix, source), source }));
+    return manifest.urls.map((source) => ({
+      key: keyForUrl(manifest.keyPrefix, source, manifest.kind),
+      source,
+    }));
   }
   if (manifest.catalog) {
     const root = await mkdtemp(path.join(tmpdir(), "r2-source-"));
@@ -326,6 +471,10 @@ async function main() {
   if (manifest.kind === "audio") {
     KIND = "audio";
     MAX_BYTES = 100 * MEGABYTE;
+  }
+  if (manifest.kind === "document") {
+    KIND = "document";
+    MAX_BYTES = 200 * MEGABYTE;
   }
   const seen = new Set();
   let items = (await loadItems(manifest)).filter(
@@ -377,16 +526,16 @@ async function main() {
       const item = todo[next++];
       const result = { key: item.key, source: item.source };
       try {
-        const { body, contentType } = await readImage(item);
+        const { body, contentType, fileName } = await readImage(item);
         result.bytes = body.length;
         result.contentType = contentType;
         if (bucket) {
           try {
-            await bucket.put(item.key, body, contentType);
+            await bucket.put(item.key, body, contentType, fileName);
           } catch (error) {
             // One more try: a single dropped connection should not fail the file.
             await sleep(1000);
-            await bucket.put(item.key, body, contentType);
+            await bucket.put(item.key, body, contentType, fileName);
           }
           uploads++;
           uploadedBytes += body.length;
