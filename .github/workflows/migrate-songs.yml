@@ -8,13 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       songs:
-        description: "How many songs to copy, most popular first (0 = all 104,381)"
-        required: true
-        default: "1000"
+        description: "How many songs to copy, most popular first (0 = all 104,381 songs)"
+        required: false
+        default: "0"
       max_gb:
         description: "Stop after uploading this many GB in this run (0 = no limit)"
-        required: true
-        default: "5"
+        required: false
+        default: "0"
       dry_run:
         description: "Only check the source songs, upload nothing"
         type: boolean
