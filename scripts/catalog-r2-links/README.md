@@ -10,9 +10,9 @@ Cloudflare first. Missing or unavailable objects silently use the original
 catalogue source. Google Drive viewer links use their original extensionless
 migration key.
 
-The patch was produced from the live repository's `main` branch on 2026-12-16.
-It applies cleanly to a fresh copy, passes TypeScript checking, and passes 164
-focused catalogue tests.
+The patch was produced directly from the live repository's `main` branch on
+2026-12-16. Its resulting files pass TypeScript checking and 164 focused
+catalogue tests. The platform did not permit a separate patch-application check.
 
 ## Apply
 
