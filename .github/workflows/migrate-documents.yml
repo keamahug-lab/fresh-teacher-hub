@@ -5,13 +5,13 @@ name: Migrate Digital Library Documents to Cloudflare R2
 # fresh-documents bucket, one list at a time:
 #   github-documents  the 54,147 documents of the Fresh-Teacher GitHub repositories
 #   documents         the 59,685 documents from ASBAT, TutorView, Sharebility,
-#                     Mukalele, ExoticNotes, Teacher.ac and Google Drive Running it again only copies what is still
-# missing, so a stopped run can simply be restarted, and a test batch is never
-# uploaded twice.
+#                     Mukalele, ExoticNotes, Teacher.ac and Google Drive
+# Running it again only copies what is still missing, so a stopped run can
+# simply be restarted, and a test batch is never uploaded twice.
 #
 # It runs in batches: each run stops after about 10 GB (1.25 GB per runner), so
-# the GitHub documents (about 107 GB) take about 11 runs. Start the next run only after the
-# previous one has finished; runs never overlap.
+# the GitHub documents (about 107 GB) take about 11 runs. Start the next run
+# only after the previous one has finished; runs never overlap.
 on:
   workflow_dispatch:
     inputs:
