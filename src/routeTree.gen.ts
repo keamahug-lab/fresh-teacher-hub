@@ -14,6 +14,8 @@ import { Route as AboutRouteImport } from './routes/about'
 import { Route as DisclaimerRouteImport } from './routes/disclaimer'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as TermsRouteImport } from './routes/terms'
+import { Route as IndexIndexRouteImport } from './routes/index.index'
+import { Route as ApiPublicDocumentRouteImport } from './routes/api/public/document'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -40,6 +42,16 @@ const TermsRoute = TermsRouteImport.update({
   path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
+const IndexIndexRoute = IndexIndexRouteImport.update({
+  id: '/index/',
+  path: '/index/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicDocumentRoute = ApiPublicDocumentRouteImport.update({
+  id: '/api/public/document',
+  path: '/api/public/document',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -47,6 +59,8 @@ export interface FileRoutesByFullPath {
   '/disclaimer': typeof DisclaimerRoute
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
+  '/index/': typeof IndexIndexRoute
+  '/api/public/document': typeof ApiPublicDocumentRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -54,6 +68,8 @@ export interface FileRoutesByTo {
   '/disclaimer': typeof DisclaimerRoute
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
+  '/index': typeof IndexIndexRoute
+  '/api/public/document': typeof ApiPublicDocumentRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -62,13 +78,37 @@ export interface FileRoutesById {
   '/disclaimer': typeof DisclaimerRoute
   '/privacy': typeof PrivacyRoute
   '/terms': typeof TermsRoute
+  '/index/': typeof IndexIndexRoute
+  '/api/public/document': typeof ApiPublicDocumentRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/about' | '/disclaimer' | '/privacy' | '/terms'
+  fullPaths:
+    | '/'
+    | '/about'
+    | '/disclaimer'
+    | '/privacy'
+    | '/terms'
+    | '/index/'
+    | '/api/public/document'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/about' | '/disclaimer' | '/privacy' | '/terms'
-  id: '__root__' | '/' | '/about' | '/disclaimer' | '/privacy' | '/terms'
+  to:
+    | '/'
+    | '/about'
+    | '/disclaimer'
+    | '/privacy'
+    | '/terms'
+    | '/index'
+    | '/api/public/document'
+  id:
+    | '__root__'
+    | '/'
+    | '/about'
+    | '/disclaimer'
+    | '/privacy'
+    | '/terms'
+    | '/index/'
+    | '/api/public/document'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -77,6 +117,8 @@ export interface RootRouteChildren {
   DisclaimerRoute: typeof DisclaimerRoute
   PrivacyRoute: typeof PrivacyRoute
   TermsRoute: typeof TermsRoute
+  IndexIndexRoute: typeof IndexIndexRoute
+  ApiPublicDocumentRoute: typeof ApiPublicDocumentRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -116,6 +158,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/index/': {
+      id: '/index/'
+      path: '/index'
+      fullPath: '/index/'
+      preLoaderRoute: typeof IndexIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/document': {
+      id: '/api/public/document'
+      path: '/api/public/document'
+      fullPath: '/api/public/document'
+      preLoaderRoute: typeof ApiPublicDocumentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -125,6 +181,8 @@ const rootRouteChildren: RootRouteChildren = {
   DisclaimerRoute: DisclaimerRoute,
   PrivacyRoute: PrivacyRoute,
   TermsRoute: TermsRoute,
+  IndexIndexRoute: IndexIndexRoute,
+  ApiPublicDocumentRoute: ApiPublicDocumentRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
