@@ -1,20 +1,29 @@
 name: Migrate Digital Library Documents to Cloudflare R2
 
 # Started by hand: Actions tab -> this workflow -> "Run workflow".
-# Copies the library's documents (PDF, Word, PowerPoint, ZIP) from ASBAT,
-# TutorView, Sharebility, Mukalele, ExoticNotes, Teacher.ac and Google Drive
-# into the fresh-documents bucket. Running it again only copies what is still
-# missing, so a stopped run can simply be restarted, and a test batch is never
-# uploaded twice.
+# Copies the library's documents (PDF, Word, PowerPoint, ZIP) into the
+# fresh-documents bucket, one list at a time:
+#   github-documents  the 54,147 documents of the Fresh-Teacher GitHub repositories
+#   documents         the 59,685 documents from ASBAT, TutorView, Sharebility,
+#                     Mukalele, ExoticNotes, Teacher.ac and Google Drive
+# Running it again only copies what is still missing, so a stopped run can
+# simply be restarted, and a test batch is never uploaded twice.
 #
 # It runs in batches: each run stops after about 10 GB (1.25 GB per runner), so
-# the whole library takes about 6 runs. Start the next run only after the
-# previous one has finished; runs never overlap.
+# the GitHub documents (about 107 GB) take about 11 runs. Start the next run
+# only after the previous one has finished; runs never overlap.
 on:
   workflow_dispatch:
     inputs:
+      list:
+        description: "Which list to copy"
+        type: choice
+        options:
+          - github-documents
+          - documents
+        default: github-documents
       documents:
-        description: "How many documents to work through (0 = all 59,685; the GB limit below sets the batch size)"
+        description: "How many documents to work through (0 = the whole list; the GB limit below sets the batch size)"
         required: false
         default: "0"
       max_gb:
@@ -39,7 +48,7 @@ concurrency:
 
 jobs:
   migrate:
-    name: documents ${{ matrix.shard }}
+    name: ${{ inputs.list }} ${{ matrix.shard }}
     runs-on: ubuntu-latest
     # GitHub stops a job after 6 hours at most; a restart continues where it stopped.
     timeout-minutes: 350
@@ -70,7 +79,7 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: fresh-documents
           R2_PUBLIC_BASE_URL: https://pub-4ab2914c29a241a28534647438d7d180.r2.dev
-          MANIFEST: documents
+          MANIFEST: ${{ inputs.list }}
           SHARD: ${{ matrix.shard }}
           LIMIT: ${{ inputs.documents }}
           MAX_GB: ${{ inputs.max_gb }}
@@ -85,6 +94,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: report-documents-${{ strategy.job-index }}
+          name: report-${{ inputs.list }}-${{ strategy.job-index }}
           path: scripts/r2-migration/reports/
           if-no-files-found: ignore
