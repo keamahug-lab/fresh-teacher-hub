@@ -1,0 +1,391 @@
+--- a/src/lib/file-download.ts
++++ b/src/lib/file-download.ts
+@@ -2,6 +2,7 @@
+ import { googleDocument } from './google-documents';
+ import { documentMimeType } from './document-formats';
+ import { downloadLink, needsDirectDownloadLink } from './download-file';
++import { resolveDocumentUrl } from './cloudflare-documents';
+ 
+ export function downloadFileName(fileUrl: string) {
+   try {
+@@ -18,8 +19,9 @@
+ }
+ 
+ // Saves the whole file, not single pages. Google handles its own download/permission prompts.
+-export async function downloadFile(fileUrl: string) {
+-  const google = googleDocument(fileUrl);
++export async function downloadFile(fileUrl: string, preferCloudflare = true) {
++  const deliveryUrl = preferCloudflare ? await resolveDocumentUrl(fileUrl) : fileUrl;
++  const google = googleDocument(deliveryUrl);
+   if (google) {
+     const anchor = document.createElement('a');
+     anchor.href = google.downloadUrl;
+@@ -31,25 +33,28 @@
+     return true;
+   }
+   const direct = needsDirectDownloadLink();
+-  const address = testDocumentPreviewUrl(fileUrl);
++  const address = testDocumentPreviewUrl(deliveryUrl);
+   let response: Response;
+   try {
+     response = await fetch(address);
+   } catch {
++    if (deliveryUrl !== fileUrl) return downloadFile(fileUrl, false);
+     // The app can still fetch a file this page is not allowed to read, so give it the original address.
+     if (!direct || !/^https?:/i.test(fileUrl)) return false;
+     downloadLink(fileUrl, downloadFileName(fileUrl).split('?')[0] || 'document');
+     return true;
+   }
+   try {
+-    if (!response.ok) throw new Error('File unavailable');
+-    if (/text\/html|application\/json/i.test(response.headers?.get('content-type') ?? '')) throw new Error('Source returned a web page');
++    if (!response.ok || /text\/html|application\/json/i.test(response.headers?.get('content-type') ?? '')) {
++      if (deliveryUrl !== fileUrl) return downloadFile(fileUrl, false);
++      throw new Error('File unavailable');
++    }
+     const filename = dispositionFilename(response.headers?.get('content-disposition') ?? null) || downloadFileName(fileUrl).split('?')[0] || 'document';
+     if (direct) {
+       // Only the headers were needed to check the file; the app downloads it from the address itself.
+       void response.body?.cancel().catch(() => undefined);
+       // The app names the saved file from the address path, so the name goes there.
+-      downloadLink(testDocumentDownloadUrl(fileUrl, filename), filename);
++      downloadLink(testDocumentDownloadUrl(deliveryUrl, filename), filename);
+       return true;
+     }
+     const original = await response.blob();
+@@ -65,6 +70,7 @@
+     window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+     return true;
+   } catch {
++    if (deliveryUrl !== fileUrl) return downloadFile(fileUrl, false);
+     return false;
+   }
+ }
+--- a/src/lib/resource-viewer.ts
++++ b/src/lib/resource-viewer.ts
+@@ -4,6 +4,7 @@
+ import media from '@/data/resource-media.json';
+ import { downloadBlob, downloadLink, needsDirectDownloadLink } from './download-file';
+ import { hideViewerLoading, hideViewerLoadingWhenReady } from './viewer-loading';
++import { resolveDocumentUrl } from './cloudflare-documents';
+ 
+ let currentDownload: { url: string; name: string } | undefined;
+ let downloadListener = false;
+@@ -66,7 +67,7 @@
+   const jquery = (window as unknown as { jQuery?: (node: HTMLElement) => { flipBook: (options: Record<string, unknown>) => unknown; trigger: (event: string) => void } }).jQuery;
+   if (!jquery) throw new Error('The file viewer is unavailable.');
+   const button = jquery(element);
+-  const pdfUrl = convertedPdfUrl(item.pdfUrl) ?? item.pdfUrl;
++  const pdfUrl = convertedPdfUrl(item.pdfUrl) ?? await resolveDocumentUrl(item.pdfUrl);
+   currentDownload = { url: pdfUrl, name: pdfFileName(item, pdfUrl) };
+   installDownloadHandler();
+   if (!element.dataset['viewerReady']) {
+--- a/src/lib/document-viewer.ts
++++ b/src/lib/document-viewer.ts
+@@ -4,17 +4,19 @@
+ import { youtubeLesson } from './youtube-links';
+ import { googleDocument } from './google-documents';
+ 
+-export function documentViewer(url: string) {
++export function documentViewer(url: string, deliveryUrl = url) {
+   let parsed: URL;
+   try { parsed = new URL(url); } catch { return { kind: 'unsupported' as const }; }
+   if (!['https:', 'http:'].includes(parsed.protocol)) return { kind: 'unsupported' as const };
+   const google = googleDocument(url);
+-  if (google) return { kind: 'google' as const, src: google.previewUrl };
++  if (google) return deliveryUrl === url
++    ? { kind: 'google' as const, src: google.previewUrl }
++    : { kind: 'library' as const, src: deliveryUrl };
+   const video = youtubeLesson(url);
+   if (video) return { kind: 'video' as const, src: video.embedUrl, watchUrl: video.watchUrl };
+-  if (isLibraryDownloadLink(url)) return { kind: 'library' as const, src: testDocumentPreviewUrl(url) };
++  if (isLibraryDownloadLink(url)) return { kind: 'library' as const, src: testDocumentPreviewUrl(deliveryUrl) };
+   const extension = documentExtension(url);
+-  if (extension === 'pdf') return { kind: 'pdf' as const, src: testDocumentPreviewUrl(url) };
++  if (extension === 'pdf') return { kind: 'pdf' as const, src: testDocumentPreviewUrl(deliveryUrl) };
+   const converted = convertedPdfUrl(url);
+   if (converted) return { kind: 'pdf' as const, src: converted };
+   if (isPreviewProxyTarget(url)) return { kind: 'download' as const, format: extension.toUpperCase() };
+@@ -23,7 +25,7 @@
+     const rawFreshTeacher = parsed.hostname === 'raw.githubusercontent.com' && parsed.pathname.startsWith('/Fresh-Teacher/');
+     if (parsed.hostname !== 'fresh-teacher.github.io' && !rawFreshTeacher && !isPreviewProxyTarget(url)) return { kind: 'unsupported' as const };
+     const office = ['doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'pps', 'ppsx'].includes(extension ?? '');
+-    return { kind: 'office' as const, src: office ? `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(url)}` : `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(url)}` };
++    return { kind: 'office' as const, src: office ? `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(deliveryUrl)}` : `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(deliveryUrl)}` };
+   }
+   if (['png', 'jpg', 'jpeg', 'gif', 'webp'].includes(extension ?? '')) return { kind: 'image' as const, src: url };
+   if (['txt', 'csv'].includes(extension ?? '')) return { kind: 'text' as const, src: url };
+--- a/src/lib/pdf-thumbs.ts
++++ b/src/lib/pdf-thumbs.ts
+@@ -1,4 +1,5 @@
+ import { testDocumentPreviewUrl } from './test-document-proxy';
++import { resolveDocumentUrl } from './cloudflare-documents';
+ // Renders first-page thumbnails for remote PDFs using the pdf.js copy that
+ // already ships with the flipbook viewer (public/resource-source/js/pdf.min.js).
+ import { readThumbnail, saveThumbnail } from '@/lib/thumbnail-cache';
+@@ -76,7 +77,8 @@
+   let doc: PdfDocument | undefined;
+   try {
+     const lib = await ensurePdfJs();
+-    doc = await lib.getDocument({ url: testDocumentPreviewUrl(url), disableAutoFetch: true, disableStream: true, rangeChunkSize: 65536 }).promise;
++    const deliveryUrl = await resolveDocumentUrl(url);
++    doc = await lib.getDocument({ url: testDocumentPreviewUrl(deliveryUrl), disableAutoFetch: true, disableStream: true, rangeChunkSize: 65536 }).promise;
+     if (doc.numPages) pageCounts.set(url, doc.numPages);
+     const page = await doc.getPage(1);
+     const base = page.getViewport({ scale: 1 });
+--- a/src/lib/file-sizes.ts
++++ b/src/lib/file-sizes.ts
+@@ -1,5 +1,6 @@
+ // Fetches remote file sizes via HEAD requests and caches them per URL.
+ import { testDocumentPreviewUrl } from './test-document-proxy';
++import { resolveDocumentUrl } from './cloudflare-documents';
+ 
+ const cache = new Map<string, Promise<number | null>>();
+ let active = 0;
+@@ -12,7 +13,7 @@
+ export function fileSize(url: string): Promise<number | null> {
+   let cached = cache.get(url);
+   if (!cached) {
+-    cached = limited(() => fetch(testDocumentPreviewUrl(url), { method: 'HEAD' }))
++    cached = limited(async () => fetch(testDocumentPreviewUrl(await resolveDocumentUrl(url)), { method: 'HEAD' }))
+       .then(response => {
+         if (!response.ok) return null;
+         const length = response.headers.get('content-length');
+--- a/src/components/document-viewer.tsx
++++ b/src/components/document-viewer.tsx
+@@ -12,25 +12,34 @@
+ import { DocumentDownload } from './document-actions';
+ import { dispositionFilename } from '@/lib/test-document-proxy';
+ import { documentExtension } from '@/lib/document-formats';
++import { resolveDocumentUrl } from '@/lib/cloudflare-documents';
+ 
+ export function DocumentViewer({ item }: { item: ResourceRecord }) {
+-  const initialViewer = documentViewer(item.pdfUrl);
++  const [delivery, setDelivery] = useState({ source: item.pdfUrl, url: item.pdfUrl });
++  const deliveryUrl = delivery.source === item.pdfUrl ? delivery.url : item.pdfUrl;
++  const initialViewer = documentViewer(item.pdfUrl, deliveryUrl);
+   const [resolved, setResolved] = useState<{ url: string; viewer: ReturnType<typeof documentViewer> } | null>(null);
+-  const viewer = resolved?.url === item.pdfUrl ? resolved.viewer : initialViewer;
++  const viewer = resolved?.url === deliveryUrl ? resolved.viewer : initialViewer;
+   useEffect(() => {
+-    if (initialViewer.kind !== 'library') return;
++    let active = true;
++    void resolveDocumentUrl(item.pdfUrl).then(url => { if (active) setDelivery({ source: item.pdfUrl, url }); });
++    return () => { active = false; };
++  }, [item.pdfUrl]);
++  const librarySource = initialViewer.kind === 'library' ? initialViewer.src : '';
++  useEffect(() => {
++    if (!librarySource) return;
+     const controller = new AbortController();
+-    void fetch(initialViewer.src, { method: 'HEAD', signal: controller.signal }).then(response => {
++    void fetch(librarySource, { method: 'HEAD', signal: controller.signal }).then(response => {
+       if (!response.ok) throw new Error('Library source unavailable');
+       const filename = dispositionFilename(response.headers.get('content-disposition')) ?? '';
+       const extension = documentExtension(`https://library.invalid/${encodeURIComponent(filename)}`);
+       const next = response.headers.get('content-type')?.split(';')[0] === 'application/pdf'
+-        ? { kind: 'pdf' as const, src: initialViewer.src }
++        ? { kind: 'pdf' as const, src: librarySource }
+         : { kind: 'download' as const, format: extension.toUpperCase() || 'Original' };
+-      setResolved({ url: item.pdfUrl, viewer: next });
+-    }).catch(() => { if (!controller.signal.aborted) setResolved({ url: item.pdfUrl, viewer: { kind: 'download', format: 'Original' } }); });
++      setResolved({ url: deliveryUrl, viewer: next });
++    }).catch(() => { if (!controller.signal.aborted) setResolved({ url: deliveryUrl, viewer: { kind: 'download', format: 'Original' } }); });
+     return () => controller.abort();
+-  }, [item.pdfUrl]);
++  }, [item.pdfUrl, deliveryUrl, librarySource]);
+   const [text, setText] = useState('');
+   const [error, setError] = useState('');
+   const [mode, setMode] = useState<ReadingMode>('book');
+@@ -90,17 +99,17 @@
+       if (!ownsSource(event.source)) return;
+       const data = event.data as { type?: unknown; url?: unknown };
+       if (data?.type !== 'sharebility:download' || data.url !== downloadSource) return;
+-      void downloadFile(downloadSource).then(saved => {
++      void downloadFile(item.pdfUrl).then(saved => {
+         if (saved) toast.success('Download started');
+         else {
+-          window.open(downloadSource, '_blank', 'noopener,noreferrer');
++          window.open(item.pdfUrl, '_blank', 'noopener,noreferrer');
+           toast.error('The file could not be saved directly, so it opened in a new tab.');
+         }
+       });
+     };
+     window.addEventListener('message', receive);
+     return () => window.removeEventListener('message', receive);
+-  }, [downloadSource]);
++  }, [downloadSource, item.pdfUrl]);
+   const title = `Viewer for ${resourceTitle(item)}`;
+   const fullscreen = async () => {
+     try {
+@@ -125,7 +134,7 @@
+         </div>}
+         <div className="document-reader-tools">
+           <Button variant="source" size="source" className="document-reader-control" title="Reload preview" aria-label="Reload preview" onClick={() => setRevision(value => value + 1)}><RotateCcw size={18} /></Button>
+-          <Button asChild variant="source" size="source" className="document-reader-control" title="Open viewer in new tab"><a aria-label="Open viewer in new tab" href={viewer.kind === 'pdf' ? item.pdfUrl : viewer.src} target="_blank" rel="noopener noreferrer"><ExternalLink size={18} /></a></Button>
++          <Button asChild variant="source" size="source" className="document-reader-control" title="Open viewer in new tab"><a aria-label="Open viewer in new tab" href={viewer.src} target="_blank" rel="noopener noreferrer"><ExternalLink size={18} /></a></Button>
+           <Button variant="source" size="source" className="document-reader-control" title={expanded ? 'Exit fullscreen' : 'Fullscreen'} aria-label={expanded ? 'Exit fullscreen' : 'Fullscreen'} onClick={() => void fullscreen()}>{expanded ? <Minimize size={18} /> : <Maximize size={18} />}</Button>
+         </div>
+       </div>
+--- a/src/test/file-download.test.ts
++++ b/src/test/file-download.test.ts
+@@ -1,5 +1,6 @@
+ import { afterEach, describe, expect, it, vi } from 'vitest';
+ import { downloadFile } from '@/lib/file-download';
++import { cloudflareDocumentUrl } from '@/lib/cloudflare-documents';
+ 
+ const clicked: HTMLAnchorElement[] = [];
+ const watchClicks = () => {
+@@ -20,14 +21,29 @@
+     expect(fetch).toHaveBeenCalledWith(`/api/public/test-document?url=${encodeURIComponent(source)}`);
+     expect(clicked[0]?.download).toBe('My Notes.pdf');
+   });
++  it('downloads a migrated document from Cloudflare under its original filename', async () => {
++    serve('%PDF-1.4 whole document', true);
++    const stop = watchClicks();
++    const source = 'https://www.asbatdigitallibrary.org/api/cloudflare/view?key=folder%2FMy%20Notes.pdf';
++    const stored = cloudflareDocumentUrl(source);
++    expect(stored).not.toBeNull();
++    expect(await downloadFile(source)).toBe(true);
++    stop();
++    expect(fetch).toHaveBeenNthCalledWith(1, stored, expect.objectContaining({ method: 'HEAD' }));
++    expect(fetch).toHaveBeenNthCalledWith(2, stored);
++    expect(clicked[0]?.download).toBe('My Notes.pdf');
++  });
++
+   afterEach(() => {
+     vi.unstubAllGlobals();
+     vi.restoreAllMocks();
+     clicked.length = 0;
+   });
+ 
+-  const serve = (body: string) => {
+-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob([body]) }));
++  const serve = (body: string, stored = false) => {
++    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (_input, init) => init?.method === 'HEAD'
++      ? { ok: stored }
++      : { ok: true, blob: async () => new Blob([body]) }));
+     vi.stubGlobal('URL', class extends URL { static override createObjectURL = vi.fn(() => 'blob:sharebility/file'); static override revokeObjectURL = vi.fn(); });
+   };
+ 
+@@ -122,12 +138,13 @@
+     expect(URL.createObjectURL).not.toHaveBeenCalled();
+   });
+ 
+-  it('hands Google downloads to the browser without fetching an interstitial as a file', async () => {
++  it('checks Cloudflare before handing an unmigrated Google download to the browser', async () => {
+     vi.stubGlobal('fetch', vi.fn());
+     const stop = watchClicks();
+-    expect(await downloadFile('https://drive.google.com/open?id=abc_123')).toBe(true);
++    const source = 'https://drive.google.com/open?id=abc_123';
++    expect(await downloadFile(source)).toBe(true);
+     stop();
+-    expect(fetch).not.toHaveBeenCalled();
++    expect(fetch).toHaveBeenCalledWith(cloudflareDocumentUrl(source), expect.objectContaining({ method: 'HEAD' }));
+     expect(clicked[0]?.href).toBe('https://drive.google.com/uc?export=download&id=abc_123');
+     expect(clicked[0]?.target).toBe('_blank');
+     expect(clicked[0]?.hasAttribute('download')).toBe(false);
+--- a/src/test/sharebility-integration.test.ts
++++ b/src/test/sharebility-integration.test.ts
+@@ -7,6 +7,7 @@
+ import { isLibraryDownloadLink, isPreviewProxyTarget } from '@/lib/test-document-proxy';
+ import { searchLibrary } from '@/lib/library-search';
+ import { fileSize } from '@/lib/file-sizes';
++import { cloudflareDocumentUrl } from '@/lib/cloudflare-documents';
+ 
+ vi.mock('@tanstack/react-start/server', () => ({ getRequest: () => new Request('http://localhost:8080/') }));
+ vi.mock('@/lib/remote-catalog', async () => {
+@@ -26,10 +27,10 @@
+ afterAll(() => vi.restoreAllMocks());
+ 
+ describe('Sharebility integration', () => {
+-  it('reads provider file sizes through same-origin access instead of a blocked cross-origin request', async () => {
++  it('reads stored provider file sizes from Cloudflare with source fallback', async () => {
+     const url = 'https://sharebility.b-cdn.net/metadata-check.pdf';
+     await fileSize(url);
+-    expect(fetch).toHaveBeenCalledWith(`/api/public/test-document?url=${encodeURIComponent(url)}`, { method: 'HEAD' });
++    expect(fetch).toHaveBeenCalledWith(cloudflareDocumentUrl(url), expect.objectContaining({ method: 'HEAD' }));
+   });
+   it('loads both providers without replacing the original Google overlays', async () => {
+     expect(provider).toHaveLength(5863);
+--- /dev/null
++++ b/src/lib/cloudflare-documents.ts
+@@ -0,0 +1,46 @@
++import { sha1 } from '@noble/hashes/legacy.js';
++import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
++
++const PUBLIC_BASE = 'https://pub-4ab2914c29a241a28534647438d7d180.r2.dev';
++const EXTENSIONS = new Set(['.pdf', '.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx', '.rtf', '.zip', '.rar']);
++const SOURCE_HOSTS = new Set([
++  'api.tutorview.net', 'docs.google.com', 'drive.google.com', 'drive.usercontent.google.com',
++  'exoticnotes.com', 'raw.githubusercontent.com', 'sharebility.b-cdn.net', 'sharebility.net',
++  'teacher.ac', 'www.asbatdigitallibrary.org', 'www.mukalele.net',
++]);
++
++function migratedSource(source: string) {
++  try {
++    const url = new URL(source);
++    if (url.protocol !== 'https:' || url.username || url.password || url.port || !SOURCE_HOSTS.has(url.hostname)) return null;
++    if (url.hostname === 'raw.githubusercontent.com' && !url.pathname.startsWith('/Fresh-Teacher/')) return null;
++    return url;
++  } catch { return null; }
++}
++
++/** The exact deterministic object key used by scripts/r2-migration/migrate-images.mjs. */
++export function cloudflareDocumentUrl(source: string) {
++  const url = migratedSource(source);
++  if (!url) return null;
++  let extension = url.pathname.match(/\.[a-z0-9]+$/i)?.[0].toLowerCase() ?? '';
++  if (!EXTENSIONS.has(extension)) {
++    extension = [...url.searchParams.values()]
++      .map(value => value.match(/\.[a-z0-9]+$/i)?.[0].toLowerCase() ?? '')
++      .find(value => EXTENSIONS.has(value)) ?? '';
++  }
++  const hash = bytesToHex(sha1(utf8ToBytes(source))).slice(0, 20);
++  return `${PUBLIC_BASE}/docs/${hash}${extension}`;
++}
++
++/** Use stored storage when it exists, otherwise retain the catalogue source without a user-facing error. */
++export async function resolveDocumentUrl(source: string, fetcher: typeof fetch = fetch) {
++  const stored = cloudflareDocumentUrl(source);
++  if (!stored) return source;
++  const controller = new AbortController();
++  const timeout = setTimeout(() => controller.abort(), 8000);
++  try {
++    const response = await fetcher(stored, { method: 'HEAD', redirect: 'follow', signal: controller.signal });
++    return response.ok ? stored : source;
++  } catch { return source; }
++  finally { clearTimeout(timeout); }
++}
+--- /dev/null
++++ b/src/test/cloudflare-documents.test.ts
+@@ -0,0 +1,30 @@
++import { describe, expect, it, vi } from 'vitest';
++import { cloudflareDocumentUrl, resolveDocumentUrl } from '@/lib/cloudflare-documents';
++
++const github = 'https://raw.githubusercontent.com/Fresh-Teacher/p7-science-past-papers/HEAD/BUKOMANSIMBI%20MOCK%20SCI.pdf';
++const asbat = 'https://www.asbatdigitallibrary.org/api/cloudflare/view?key=43ff3711-4b24-4380-a735-008d3d6bee5f-UCE-MATH-WAKISSHA-MOCK-2026.pdf';
++const drive = 'https://drive.google.com/file/d/1ABC/view?usp=sharing';
++
++describe('Cloudflare catalogue documents', () => {
++  it('matches the uploaded GitHub document key', () => {
++    expect(cloudflareDocumentUrl(github)).toBe('https://pub-4ab2914c29a241a28534647438d7d180.r2.dev/docs/00006a9c480bbb306a77.pdf');
++  });
++  it('matches ASBAT query extensions and extensionless Google Drive keys', () => {
++    expect(cloudflareDocumentUrl(asbat)).toBe('https://pub-4ab2914c29a241a28534647438d7d180.r2.dev/docs/00000f6b852248c19d29.pdf');
++    expect(cloudflareDocumentUrl(drive)).toBe('https://pub-4ab2914c29a241a28534647438d7d180.r2.dev/docs/4fa517196bfdca2ba79d');
++  });
++  it('does not migrate unrelated sources or another GitHub owner', () => {
++    expect(cloudflareDocumentUrl('https://example.org/notes.pdf')).toBeNull();
++    expect(cloudflareDocumentUrl('https://raw.githubusercontent.com/Another/repository/HEAD/notes.pdf')).toBeNull();
++  });
++  it('uses Cloudflare when the stored document exists', async () => {
++    const fetcher = vi.fn(async () => new Response(null, { status: 200 }));
++    await expect(resolveDocumentUrl(github, fetcher as unknown as typeof fetch)).resolves.toBe(cloudflareDocumentUrl(github));
++  });
++  it('silently retains the source when storage is missing or unavailable', async () => {
++    const missing = vi.fn(async () => new Response(null, { status: 404 }));
++    await expect(resolveDocumentUrl(github, missing as unknown as typeof fetch)).resolves.toBe(github);
++    const unavailable = vi.fn(async () => { throw new Error('offline'); });
++    await expect(resolveDocumentUrl(github, unavailable as unknown as typeof fetch)).resolves.toBe(github);
++  });
++});
