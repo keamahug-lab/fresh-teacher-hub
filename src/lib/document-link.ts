@@ -30,7 +30,9 @@ export function isAllowedDocumentSource(source: string): boolean {
     }
 
     // The GitHub manifest contains only Fresh-Teacher repository documents.
-    return url.hostname !== "raw.githubusercontent.com" || url.pathname.startsWith("/Fresh-Teacher/");
+    return (
+      url.hostname !== "raw.githubusercontent.com" || url.pathname.startsWith("/Fresh-Teacher/")
+    );
   } catch {
     return false;
   }
