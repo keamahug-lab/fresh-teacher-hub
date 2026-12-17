@@ -196,6 +196,7 @@ async function main() {
     }
   }
   const todo = items.filter((item) => !stored.has(item.key));
+  const alreadyStored = items.length - todo.length;
   console.log(
     `PDF covers ${CLASS_FILTER}: ${items.length} in this shard, ${items.length - todo.length} already stored. ` +
       `${DRY_RUN ? "Checking" : "Rendering"} ${todo.length}, ${CONCURRENCY} at a time.`,
@@ -241,7 +242,7 @@ async function main() {
         console.log(`[${result.status}] ${item.key} (${item.class}) - ${result.error}`);
       }
       results.push(result);
-      const done = results.length - stored.size;
+      const done = results.length - alreadyStored;
       if (done % 250 === 0) {
         console.log(`... ${done} of ${todo.length} handled after ${((Date.now() - started) / 60000).toFixed(1)} min`);
       }
