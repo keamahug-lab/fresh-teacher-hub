@@ -727,6 +727,7 @@ function ImportedFooter() {
             <h4>Quick Links</h4>
             <div className="site-footer__list">
               <a className="ho" href="/about">About Us</a>
+              <a className="ho" href="/dashboard">Upload Documents</a>
               <a className="ho" href="/disclaimer">Disclaimer</a>
             </div>
           </div>

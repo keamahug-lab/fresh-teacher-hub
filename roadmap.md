@@ -15,3 +15,11 @@
 - [ ] Test exact keys, class filtering, real PDF rendering, and visual cover quality.
 - [ ] Extend the live-site patch with Cloudflare covers and silent file-type icon fallback.
 - [ ] Run P.7 first, then S.4 and S.6; remaining classes can follow in grouped batches.
+
+## Upload dashboard
+
+- [x] Accounts, roles (owner approves uploaders) and uploaded-document records.
+- [x] Sign-in page, dashboard with direct-to-Cloudflare upload, owner's accounts page.
+- [ ] Add the Cloudflare keys (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`) as project secrets. Waiting on the user.
+- [ ] Allow PUT from the app's addresses in the `fresh-documents` bucket's CORS settings. Waiting on the user.
+- [ ] Try one real upload after the two steps above.
